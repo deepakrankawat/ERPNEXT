@@ -22,17 +22,16 @@ def generate_wallet_statement_data(client_id: str | None = None, from_date: str 
 	elif not client_id:
 		frappe.throw(_("Client ID is required."), frappe.MandatoryError)
 
-	wallet = frappe.db.get_value(
-		"Lexocrates Client Wallet",
-		{"client": client_id},
-		[
-			"name", "capacity_currency", "current_balance", "reserved_balance", "total_purchased",
-			"total_consumed", "current_pricing_tier", "rolling_12_month_spend",
-		],
-		as_dict=True,
-	)
-	if not wallet:
+	try:
+		wallet = frappe.get_doc("Lexocrates Client Wallet", {"client": client_id})
+	except frappe.DoesNotExistError:
 		frappe.throw(_("Wallet not found for this Client."), frappe.DoesNotExistError)
+
+	# `get_portal_user()` above only forces the caller's own client when they are
+	# an *active* Portal User. Any other authenticated caller (e.g. a deactivated
+	# portal login, or an internal user without lexpack access) must still clear
+	# the doctype's own ownership/role check before an arbitrary client_id is honored.
+	frappe.has_permission("Lexocrates Client Wallet", "read", doc=wallet, throw=True)
 
 	filters = [["wallet", "=", wallet.name]]
 	if from_date:

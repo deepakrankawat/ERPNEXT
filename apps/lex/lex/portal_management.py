@@ -939,6 +939,9 @@ def anonymize_user_data(portal_user_name: str, legal_reason: str):
 @frappe.whitelist(allow_guest=True)
 def send_email_login_link(email: str, redirect_to: str | None = None):
 	"""Send passwordless email login link / Magic Link to user (Login with Email)."""
+	if not frappe.get_system_settings("login_with_email_link"):
+		frappe.throw(_("Login with email link is currently disabled."), frappe.PermissionError)
+
 	email = validate_email_address((email or "").strip().lower(), throw=True)
 	if not frappe.db.exists("User", email):
 		frappe.throw(_("No registered user account found with this email address."), frappe.DoesNotExistError)
@@ -946,6 +949,13 @@ def send_email_login_link(email: str, redirect_to: str | None = None):
 	user_doc = frappe.get_doc("User", email)
 	if not user_doc.enabled:
 		frappe.throw(_("This user account is disabled."), frappe.PermissionError)
+	if user_doc.user_type != "Website User":
+		# Staff/System User accounts carry Desk roles and mandatory 2FA; the passwordless
+		# link only proves email access, so it must not be a way to authenticate them.
+		frappe.throw(
+			_("Email login links are only available for client portal accounts. Staff must sign in with a password."),
+			frappe.PermissionError,
+		)
 	if not getattr(frappe.flags, "in_test", False) and not outgoing_email_is_ready():
 		frappe.throw(
 			_("Secure login email is not configured. Contact Lexocrates support or sign in with your password."),
@@ -1080,6 +1090,9 @@ def client_login(
 @rate_limit(limit=5, seconds=60 * 60, methods="POST")
 def send_client_email_login_link(email: str, redirect_to: str | None = None):
 	"""Send passwordless email login link exclusively to verified active Client Portal users."""
+	if not frappe.get_system_settings("login_with_email_link"):
+		frappe.throw(_("Login with email link is currently disabled."), frappe.PermissionError)
+
 	email = validate_email_address((email or "").strip().lower(), throw=True)
 	if not frappe.db.exists("User", email):
 		frappe.throw(_("No registered client account found with this email address."), frappe.DoesNotExistError)
@@ -1157,6 +1170,11 @@ def verify_email_login_token(token: str):
 
 	if not frappe.db.exists("User", user):
 		frappe.throw(_("User account not found."), frappe.DoesNotExistError)
+
+	if frappe.db.get_value("User", user, "user_type") != "Website User":
+		# Defense in depth: even if a token was issued before a role change,
+		# a passwordless link must never grant a staff/System User session.
+		frappe.throw(_("This login link can no longer be used for this account."), frappe.PermissionError)
 
 	if token_data.get("portal_client"):
 		_require_active_client_login_profile(user)
