@@ -43,6 +43,9 @@ def toggle_two_factor_auth(state, roles=None):
 
 def two_factor_is_enabled(user=None):
 	"""Returns True if 2FA is enabled."""
+	# Site applications may strengthen, never weaken, the framework policy.
+	if user and any(frappe.get_attr(hook)(user) for hook in frappe.get_hooks("mandatory_two_factor")):
+		return True
 	enabled = int(frappe.db.get_single_value("System Settings", "enable_two_factor_auth") or 0)
 	if enabled:
 		bypass_two_factor_auth = int(
@@ -75,7 +78,8 @@ def get_cached_user_pass():
 	tmp_id = frappe.form_dict.get("tmp_id")
 	if tmp_id:
 		user = frappe.safe_decode(frappe.cache.get(tmp_id + "_usr"))
-		pwd = frappe.safe_decode(frappe.cache.get(tmp_id + "_pwd"))
+		encrypted = frappe.cache.get(tmp_id + "_pwd")
+		pwd = decrypt(frappe.safe_decode(encrypted)) if encrypted else None
 	return (user, pwd)
 
 
@@ -85,7 +89,7 @@ def authenticate_for_2factor(user):
 		return
 	otp_secret = get_otpsecret_for_(user)
 	token = int(pyotp.TOTP(otp_secret).now())
-	tmp_id = frappe.generate_hash(length=8)
+	tmp_id = frappe.generate_hash(length=32)
 	cache_2fa_data(user, token, otp_secret, tmp_id)
 	verification_obj = get_verification_obj(user, token, otp_secret)
 	# Save data in local
@@ -101,13 +105,11 @@ def cache_2fa_data(user, token, otp_secret, tmp_id):
 	# set increased expiry time for SMS and Email
 	if verification_method in ["SMS", "Email"]:
 		expiry_time = frappe.flags.token_expiry or 300
-		frappe.cache.set(tmp_id + "_token", token)
-		frappe.cache.expire(tmp_id + "_token", expiry_time)
+		frappe.cache.setex(tmp_id + "_token", expiry_time, token)
 	else:
 		expiry_time = frappe.flags.otp_expiry or 180
-	for k, v in {"_usr": user, "_pwd": pwd, "_otp_secret": otp_secret}.items():
-		frappe.cache.set(f"{tmp_id}{k}", v)
-		frappe.cache.expire(f"{tmp_id}{k}", expiry_time)
+	for k, v in {"_usr": user, "_pwd": encrypt(pwd), "_otp_secret": encrypt(otp_secret)}.items():
+		frappe.cache.setex(f"{tmp_id}{k}", expiry_time, v)
 
 
 def two_factor_is_enabled_for_(user):
@@ -144,7 +146,7 @@ def get_otpsecret_for_(user):
 
 
 def get_verification_method():
-	return frappe.db.get_single_value("System Settings", "two_factor_method")
+	return frappe.db.get_single_value("System Settings", "two_factor_method") or "OTP App"
 
 
 def confirm_otp_token(login_manager, otp=None, tmp_id=None):
@@ -154,11 +156,11 @@ def confirm_otp_token(login_manager, otp=None, tmp_id=None):
 	if not otp:
 		otp = frappe.form_dict.get("otp")
 	if not otp:
-		if two_factor_is_enabled_for_(login_manager.user):
-			return False
-		return True
+		return not should_run_2fa(login_manager.user)
 	if not tmp_id:
 		tmp_id = frappe.form_dict.get("tmp_id")
+	if not tmp_id or frappe.safe_decode(frappe.cache.get(tmp_id + "_usr")) != login_manager.user:
+		frappe.throw(_("Invalid or expired sign-in challenge."), frappe.AuthenticationError)
 	hotp_token = frappe.cache.get(tmp_id + "_token")
 	otp_secret = frappe.cache.get(tmp_id + "_otp_secret")
 	if not otp_secret:
@@ -166,10 +168,11 @@ def confirm_otp_token(login_manager, otp=None, tmp_id=None):
 
 	tracker = get_login_attempt_tracker(login_manager.user)
 
+	otp_secret = decrypt(frappe.safe_decode(otp_secret))
 	hotp = pyotp.HOTP(otp_secret)
 	if hotp_token:
 		if hotp.verify(otp, int(hotp_token)):
-			frappe.cache.delete(tmp_id + "_token")
+			_complete_challenge(login_manager, tmp_id)
 			tracker.add_success_attempt()
 			return True
 		else:
@@ -178,6 +181,7 @@ def confirm_otp_token(login_manager, otp=None, tmp_id=None):
 
 	totp = pyotp.TOTP(otp_secret)
 	if totp.verify(otp):
+		_complete_challenge(login_manager, tmp_id)
 		# show qr code only once
 		if not get_default(login_manager.user + "_otplogin"):
 			set_default(login_manager.user + "_otplogin", 1)
@@ -187,6 +191,14 @@ def confirm_otp_token(login_manager, otp=None, tmp_id=None):
 	else:
 		tracker.add_failure_attempt()
 		login_manager.fail(_("Incorrect Verification code"), login_manager.user)
+
+
+def _complete_challenge(login_manager, tmp_id):
+	# Only the request consuming this challenge can create a verified session.
+	if not frappe.cache.delete(tmp_id + "_otp_secret"):
+		frappe.throw(_("Sign-in challenge already used."), frappe.AuthenticationError)
+	frappe.cache.delete(tmp_id + "_usr", tmp_id + "_pwd", tmp_id + "_token")
+	frappe.flags.verified_second_factor_user = login_manager.user
 
 
 def get_verification_obj(user, token, otp_secret):

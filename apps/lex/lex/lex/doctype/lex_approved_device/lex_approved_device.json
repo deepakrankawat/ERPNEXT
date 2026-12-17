@@ -1,0 +1,83 @@
+{
+ "doctype": "DocType",
+ "name": "Lex Approved Device",
+ "module": "Lex",
+ "engine": "InnoDB",
+ "autoname": "field:asset_id",
+ "track_changes": 1,
+ "creation": "2026-12-17 09:00:00.000000",
+ "modified": "2026-12-17 09:00:00.000000",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  },
+  {
+   "role": "Lexocrates Compliance Officer",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "asset_id",
+   "label": "Company asset ID",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "staff_user",
+   "label": "Assigned account",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "fingerprint",
+   "label": "Client certificate SHA-256",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "valid_until",
+   "label": "Valid through",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "revoked",
+   "label": "Revoked",
+   "fieldtype": "Check",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "verified_by",
+   "label": "Verified by",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  }
+ ],
+ "field_order": [
+  "asset_id",
+  "staff_user",
+  "fingerprint",
+  "valid_until",
+  "revoked",
+  "verified_by"
+ ]
+}

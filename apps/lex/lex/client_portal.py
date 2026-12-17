@@ -107,7 +107,7 @@ def get_portal_dashboard():
 
 	pilot = _safe_dashboard_section("complimentary pilot", lambda: pilot_offer_for_client(portal_user.client), None)
 	portal_users = _safe_dashboard_section("portal users", lambda: _portal_users(portal_user), [])
-	audit_events = _safe_dashboard_section("audit events", lambda: frappe.get_all(
+	audit_events = _safe_dashboard_section("audit events", lambda: frappe.get_list(
 		"Lexocrates Portal Audit Event",
 		filters={"client": portal_user.client},
 		fields=["name", "event_timestamp", "action", "result", "object_type", "object_id", "user"],
@@ -744,7 +744,7 @@ def generate_portal_report(report_name: str):
 	else:
 		hidden_intakes, hidden_jobs, hidden_matters = _hidden_client_records(portal_user.client)
 		hidden_audit_objects = hidden_intakes | hidden_jobs | hidden_matters
-		rows = frappe.get_all(
+		rows = frappe.get_list(
 			"Lexocrates Portal Audit Event", filters={"client": portal_user.client},
 			fields=["event_timestamp", "action", "result", "object_type", "object_id", "user"],
 			order_by="event_timestamp desc", limit_page_length=1000,
@@ -786,15 +786,14 @@ def _hidden_client_records(client: str):
 @frappe.whitelist()
 def record_report_download(report_name: str, matter: str | None = None):
 	portal_user = _require_portal_user()
-	if portal_user.report_access in {None, "", "None"}:
+	if report_name not in {item["name"] for item in _report_catalog(portal_user)} or (matter and not has_matter_access(matter, "view")):
 		frappe.throw(_("Report access is not enabled for your account."), frappe.PermissionError)
 	create_portal_audit_event(
 		client=portal_user.client,
 		portal_user=portal_user.name,
 		matter=matter,
 		action="Report Download",
-		object_type="Report",
-		object_id=report_name,
+		new_value={"portal_report": report_name},
 	)
 	return {"recorded": True}
 
@@ -803,6 +802,4 @@ def _require_portal_user():
 	portal_user = get_portal_user()
 	if not portal_user:
 		frappe.throw(_("An active Lexocrates Portal User account is required."), frappe.PermissionError)
-	if portal_user.mfa_required and not frappe.db.get_single_value("System Settings", "enable_two_factor_auth"):
-		frappe.throw(_("Multi-factor authentication is required for this account but is not enabled on the site."), frappe.PermissionError)
 	return portal_user

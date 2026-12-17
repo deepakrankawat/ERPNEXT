@@ -20,6 +20,7 @@ from werkzeug.wrappers import Response
 
 from lex.client_access import can_approve_deliverables, get_portal_user, has_matter_access
 from lex.portal_audit import create_portal_audit_event
+from lex.file_quarantine import verified_content
 
 
 WATERMARK_VERSION = "2"
@@ -101,14 +102,12 @@ def install_private_pdf_download_guard():
 
 	def guarded_download_private_file(path: str):
 		file_doc = find_file_by_url(path, name=frappe.form_dict.get("fid"))
-		if get_portal_user():
-			if not file_doc:
-				raise Forbidden(_("You don't have permission to access this file"))
-			_enforce_portal_download_policy(file_doc)
-		if _looks_like_pdf(path):
-			if not file_doc:
-				raise Forbidden(_("You don't have permission to access this file"))
+		if not file_doc or frappe.session.user == "Guest":
+			raise Forbidden(_("You don't have permission to access this file"))
+		_enforce_portal_download_policy(file_doc)
+		if _is_pdf_file(file_doc):
 			return _watermarked_response(file_doc)
+		verified_content(file_doc)
 		return current(path)
 
 	guarded_download_private_file._lexocrates_pdf_guard = True
@@ -147,8 +146,22 @@ def secure_download_file(file_url: str):
 		return _watermarked_response(file_doc)
 
 	frappe.local.response.filename = os.path.basename(file_doc.file_name or file_url)
-	frappe.local.response.filecontent = file_doc.get_content()
+	frappe.local.response.filecontent = verified_content(file_doc)
 	frappe.local.response.type = "download"
+
+
+@frappe.whitelist()
+def secure_archive(files):
+	"""Apply the single-file authorization and protection rules inside archives too."""
+	import zipfile
+
+	docs = [_resolve_downloadable_file(file_id=name) for name in frappe.parse_json(files)]
+	output = io.BytesIO()
+	with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+		for doc in docs:
+			data = _watermarked_response(doc).get_data() if _is_pdf_file(doc) else verified_content(doc)
+			archive.writestr(os.path.basename(doc.file_name), data)
+	frappe.response.update(filename="files.zip", filecontent=output.getvalue(), type="download")
 
 
 def watermark_system_user_pdf_response(response: Response, request=None):
@@ -181,7 +194,7 @@ def watermark_system_user_pdf_response(response: Response, request=None):
 	object_type = None
 	object_id = None
 	try:
-		if not _is_current_user_system_user():
+		if not _is_current_user_system_user() and not get_portal_user():
 			return
 		identity = _current_identity()
 		context, object_type, object_id = _request_pdf_context(request)
@@ -385,7 +398,7 @@ def _watermarked_response(file_doc) -> Response:
 	identity = _current_identity()
 	context = _file_context(file_doc, identity)
 	download_id = _new_download_id()
-	source = file_doc.get_content()
+	source = verified_content(file_doc)
 	try:
 		watermarked, evidence = build_watermarked_pdf(
 			source,
@@ -473,11 +486,22 @@ def _enforce_portal_download_policy(file_doc):
 	is at the applicable approval or completion gate. Internal System Users retain
 	their normal permissions.
 	"""
+	from lex.client_access import is_client_user
+
 	portal_user = get_portal_user()
-	if not portal_user:
-		return
 	doctype = file_doc.attached_to_doctype
 	name = file_doc.attached_to_name
+	if not portal_user:
+		if is_client_user():
+			raise Forbidden(_("An active portal profile is required."))
+		if doctype in {"LPO Job", "LPO Matter", "Lexocrates Work Intake", "Lexocrates Chat Message"}:
+			if not name or not frappe.has_permission(doctype, "read", doc=name):
+				raise Forbidden(_("Access to the parent record is required."))
+		return
+	if doctype == "Lexocrates Chat Message" and name:
+		if not frappe.has_permission(doctype, "read", doc=name) or frappe.db.get_value(doctype, name, "is_deleted"):
+			raise Forbidden(_("Access to this message is required."))
+		return
 
 	if doctype == "LPO Job" and name:
 		job = frappe.db.get_value(

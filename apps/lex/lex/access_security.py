@@ -1,0 +1,104 @@
+"""Enforce the same user policy at session creation and after API authentication."""
+import hashlib
+import hmac
+import ssl
+from urllib.parse import unquote
+
+import frappe
+from frappe import _
+from frappe.twofactor import should_run_2fa
+from frappe.utils import cint, today
+
+from lex.client_access import get_portal_user
+from lex.portal_audit import create_portal_audit_event
+
+
+def _staff(user):
+	return user == "Administrator" or frappe.get_cached_value("User", user, "user_type") == "System User"
+
+
+def mandatory_two_factor(user):
+	user = user if isinstance(user, str) else user.name
+	if not user or user == "Guest":
+		return False
+	if _staff(user):
+		return bool(cint(frappe.get_system_settings("enable_two_factor_auth")) or cint(frappe.conf.lex_require_staff_mfa))
+	member = get_portal_user(user, require_active=False)
+	return bool(member and (
+		cint(frappe.conf.lex_require_client_mfa) or cint(member.mfa_required)
+		or cint(frappe.db.get_value("Customer", member.client, "custom_lex_require_mfa"))
+	))
+
+
+def check_email_login(user):
+	if _staff(user) or should_run_2fa(user):
+		frappe.throw(_("Use password sign-in and complete the verification step."), frappe.PermissionError)
+
+
+def _check_device(user):
+	# Nginx must overwrite both headers and validate the certificate against the company CA.
+	key = frappe.conf.lex_device_proxy_key
+	supplied = frappe.get_request_header("X-Lex-Device-Key") or ""
+	pem = frappe.get_request_header("X-Lex-Device-Cert") or ""
+	if key and len(key) >= 32 and hmac.compare_digest(key.encode(), supplied.encode()) and pem:
+		try:
+			der = ssl.PEM_cert_to_DER_cert(unquote(pem))
+		except (ValueError, UnicodeError):
+			der = None
+		if der and frappe.db.exists("Lex Approved Device", {
+			"staff_user": user, "fingerprint": hashlib.sha256(der).hexdigest(),
+			"revoked": 0, "valid_until": [">=", today()],
+		}):
+			return
+	frappe.throw(_("An approved company device is required."), frappe.PermissionError)
+
+
+def _check_access(user, verified_user):
+	if not user or user == "Guest":
+		return
+	if verified_user != user and should_run_2fa(user):
+		frappe.throw(_("Sign in with your password and verification code."), frappe.AuthenticationError)
+	if _staff(user):
+		if cint(frappe.conf.lex_require_clearance) and not frappe.db.exists("Lex Staff Clearance", {
+			"staff_user": user, "status": "Cleared", "valid_until": [">=", today()],
+		}):
+			frappe.throw(_("Staff clearance has not been verified or has expired."), frappe.PermissionError)
+		if cint(frappe.conf.lex_require_device):
+			_check_device(user)
+	else:
+		member = get_portal_user(user, require_active=False)
+		if member and member.account_status != "Active":
+			frappe.throw(_("This portal account is inactive."), frappe.PermissionError)
+
+
+def validate_sign_in(login_manager):
+	_check_access(login_manager.user, frappe.flags.verified_second_factor_user)
+
+
+def record_factor(login_manager):
+	user = login_manager.user
+	if not user or user == "Guest":
+		return
+	verified = user == frappe.flags.verified_second_factor_user
+	if verified:
+		frappe.session.data.lex_mfa_user = user
+		frappe.local.session_obj.update(force=True)
+	member = get_portal_user(user)
+	if member:
+		frappe.db.set_value("Lexocrates Portal User", member.name, "mfa_enabled", int(verified), update_modified=False)
+	elif _staff(user):
+		create_portal_audit_event(client=None, user=user, action="Staff login", new_value={"mfa_verified": verified})
+
+
+def validate_request():
+	if not getattr(frappe.local, "session", None):
+		return
+	user = frappe.session.user
+	if not user or user == "Guest":
+		return
+	try:
+		_check_access(user, (frappe.session.data or {}).get("lex_mfa_user"))
+	except (frappe.AuthenticationError, frappe.PermissionError):
+		if getattr(frappe.local, "login_manager", None) and frappe.local.login_manager.user == user:
+			frappe.local.login_manager.logout()
+		raise

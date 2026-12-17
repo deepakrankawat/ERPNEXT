@@ -5,7 +5,7 @@ import json
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
-from lex.audit_worm_chain import compute_audit_event_hash, verify_audit_trail_integrity
+from lex.audit_worm_chain import CURRENT_HASH_VERSION, compute_audit_event_hash, verify_audit_trail_integrity
 from lex.lex.doctype.master_service_level_agreement.master_service_level_agreement import (
 	accept,
 	hash_terms_html,
@@ -71,7 +71,7 @@ class TestMasterServiceLevelAgreementAcceptance(FrappeTestCase):
 		self.assertTrue(result["acceptance_audit_reference"])
 
 		audit = frappe.get_doc("Lexocrates Portal Audit Event", result["acceptance_audit_reference"])
-		self.assertEqual(audit.hash_version, 2)
+		self.assertEqual(audit.hash_version, CURRENT_HASH_VERSION)
 		self.assertEqual(json.loads(audit.new_value)["accepted_terms_hash"], doc.accepted_terms_hash)
 
 		self.assertTrue(verify_audit_trail_integrity(client)["verified"])

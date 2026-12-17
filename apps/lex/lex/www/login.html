@@ -201,6 +201,12 @@
 				<label class="form-check-label small text-muted" for="remember_me">Keep me logged in</label>
 			</div>
 
+			<div id="staff-challenge" class="form-group mb-3" hidden>
+				<label for="staff-otp">Verification code</label>
+				<p id="staff-prompt" class="small text-muted" role="status"></p>
+				<input class="form-control" id="staff-otp" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+				<a href="/login" class="small">Start again</a>
+			</div>
 			<div id="login-alert" class="alert alert-danger mb-3" style="display: none;" role="alert"></div>
 			<div id="login-success" class="alert alert-success mb-3" style="display: none;" role="status"></div>
 
@@ -261,6 +267,7 @@
 		}
 	}
 
+	let staffChallenge = null;
 	async function handleStaffLoginSubmit(event) {
 		event.preventDefault();
 		const form = event.target;
@@ -285,9 +292,29 @@
 					usr: usr,
 					pwd: pwd,
 					lex_login_surface: 'staff',
+					...(staffChallenge ? {tmp_id: staffChallenge, otp: form.otp.value.trim()} : {}),
 				}
 			});
 
+			if (response.verification && response.tmp_id) {
+				staffChallenge = response.tmp_id;
+				form.usr.readOnly = true;
+				form.pwd.required = false;
+				form.pwd.value = '';
+				document.getElementById('password-group').hidden = true;
+				document.getElementById('remember-group').hidden = true;
+				document.getElementById('staff-challenge').hidden = false;
+				document.getElementById('staff-prompt').textContent = response.verification.prompt || 'Enter your authenticator code.';
+				form.otp.required = true;
+				form.otp.focus();
+				submitBtn.disabled = false;
+				submitBtn.textContent = 'Verify and sign in';
+				return;
+			}
+			if (response.message === 'Password Reset' && response.redirect_to) {
+				window.location.assign(response.redirect_to);
+				return;
+			}
 			if (response.message === 'Logged In' || response.message === 'No App') {
 				let target = response.home_page || '/app';
 				const hasExplicitRedirect = redirect && (redirect.startsWith('/app') || redirect.startsWith('/api/method/frappe.integrations.oauth2.authorize'));

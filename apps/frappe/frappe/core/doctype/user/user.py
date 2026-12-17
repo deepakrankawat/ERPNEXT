@@ -869,11 +869,17 @@ def update_password(
 		redirect_url = redirect_to
 		frappe.cache.hdel("redirect_after_login", user)
 
-	frappe.local.login_manager.login_as(user)
+	from frappe.twofactor import should_run_2fa
+
+	require_verification = should_run_2fa(user)
+	if not require_verification:
+		frappe.local.login_manager.login_as(user)
 
 	frappe.db.set_value("User", user, "last_password_reset_date", today())
 	frappe.db.set_value("User", user, "reset_password_key", "")
 
+	if require_verification:
+		return "/login" if user_doc.user_type == "System User" else "/client-login"
 	if user_doc.user_type == "System User":
 		return get_default_path() or "/app"
 	else:

@@ -113,6 +113,9 @@ class LoginManager:
 
 		if frappe.local.form_dict.get("cmd") == "login" or frappe.local.request.path == "/api/method/login":
 			if self.login() is False:
+				# A challenge or password reset does not establish a session.
+				self.user = "Guest"
+				frappe.local.session = frappe._dict(user="Guest", sid="Guest", data=frappe._dict())
 				return
 			self.resume = False
 		else:

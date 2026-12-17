@@ -1,0 +1,18 @@
+{
+ "doctype": "Page",
+ "name": "security-compliance",
+ "module": "Lex",
+ "title": "Security & Compliance",
+ "page_name": "security-compliance",
+ "standard": "Yes",
+ "creation": "2026-12-17 09:00:00.000000",
+ "modified": "2026-12-17 09:00:00.000000",
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Lexocrates Compliance Officer"
+  }
+ ]
+}

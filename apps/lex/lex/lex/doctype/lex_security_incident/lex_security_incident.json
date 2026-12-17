@@ -1,0 +1,127 @@
+{
+ "doctype": "DocType",
+ "name": "Lex Security Incident",
+ "module": "Lex",
+ "engine": "InnoDB",
+ "autoname": "format:SEC-{YYYY}-{#####}",
+ "track_changes": 1,
+ "creation": "2026-12-17 09:00:00.000000",
+ "modified": "2026-12-17 09:00:00.000000",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  },
+  {
+   "role": "Lexocrates Compliance Officer",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "summary",
+   "label": "Summary",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "client",
+   "label": "Affected client",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "severity",
+   "label": "Severity",
+   "fieldtype": "Select",
+   "options": "High\nCritical\nMedium\nLow",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Reported\nInvestigating\nContained\nClosed",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "incident_lead",
+   "label": "Incident lead",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "notifier",
+   "label": "Client notification owner",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "aware_at",
+   "label": "First aware",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "default": "Now"
+  },
+  {
+   "fieldname": "notify_by",
+   "label": "Notify by",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Use the earliest applicable deadline for this incident."
+  },
+  {
+   "fieldname": "notified_at",
+   "label": "Client notified at",
+   "fieldtype": "Datetime"
+  },
+  {
+   "fieldname": "notice_record",
+   "label": "Notification evidence or reason notice is not required",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "response_log",
+   "label": "Containment, evidence references and response timeline",
+   "fieldtype": "Long Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "resolution",
+   "label": "Resolution and corrective action",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "field_order": [
+  "summary",
+  "client",
+  "severity",
+  "status",
+  "incident_lead",
+  "notifier",
+  "aware_at",
+  "notify_by",
+  "notified_at",
+  "notice_record",
+  "response_log",
+  "resolution"
+ ]
+}

@@ -29,6 +29,7 @@
   "details",
   "integrity_section",
   "chain_scope",
+  "chain_position",
   "previous_hash",
   "event_hash",
   "hash_version"
@@ -55,13 +56,14 @@
   {"fieldname": "new_value", "fieldtype": "Code", "label": "New Value", "options": "JSON", "read_only": 1},
   {"fieldname": "details", "fieldtype": "Small Text", "label": "Details", "read_only": 1},
   {"fieldname": "integrity_section", "fieldtype": "Section Break", "label": "Tamper-Evident Integrity"},
+  {"fieldname": "chain_position", "fieldtype": "Int", "label": "Chain Position", "default": "0", "read_only": 1},
   {"fieldname": "chain_scope", "fieldtype": "Data", "label": "Chain Scope", "read_only": 1, "reqd": 1, "search_index": 1},
   {"fieldname": "previous_hash", "fieldtype": "Data", "label": "Previous Event Hash", "read_only": 1, "reqd": 1},
   {"fieldname": "event_hash", "fieldtype": "Data", "label": "Event Hash", "read_only": 1, "reqd": 1, "search_index": 1},
   {"default": "1", "fieldname": "hash_version", "fieldtype": "Int", "label": "Hash Version", "read_only": 1, "reqd": 1}
  ],
  "index_web_pages_for_search": 0,
- "modified": "2026-08-11 00:00:00.000000",
+ "modified": "2026-12-17 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Lex",
  "name": "Lexocrates Portal Audit Event",

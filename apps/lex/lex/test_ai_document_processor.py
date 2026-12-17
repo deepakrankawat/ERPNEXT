@@ -42,6 +42,8 @@ class TestAIDocumentProcessor(FrappeTestCase):
 			frappe.get_doc({
 				"doctype": "Customer",
 				"customer_name": self.client_name,
+				"customer_group": frappe.db.get_value("Customer Group", {"is_group": 0}, "name"),
+				"territory": frappe.db.get_value("Territory", {"is_group": 0}, "name"),
 				"customer_type": "Company",
 			}).insert(ignore_permissions=True)
 
@@ -75,6 +77,17 @@ class TestAIDocumentProcessor(FrappeTestCase):
 
 	def _advance_job_to_in_progress(self):
 		self.job_doc.reload()
+		frappe.db.set_value("LPO Matter", self.matter_doc.name, "conflict_check_status", "Cleared")
+		self.job_doc.update(dict(
+			service_sop_preconditions_verified=1, service_sop_coordinator="Administrator",
+			service_sop_data_residency_checked=1, service_sop_work_log="Test scope and data handling verified.",
+			peer_reviewer="Administrator", supervising_counsel="Administrator",
+		))
+		self.job_doc.append("service_sop_controls", dict(
+			control_type="Key Date / Obligation", control_detail="Renewal date", source_reference="Clause 1",
+			event_date=frappe.utils.today(), independently_verified=1, verified_by="Administrator",
+			verification_date=frappe.utils.now_datetime(), status="Verified",
+		))
 		for status in ("Activated", "Assigned", "In Progress"):
 			self.job_doc.job_status = status
 			self.job_doc.save(ignore_permissions=True)

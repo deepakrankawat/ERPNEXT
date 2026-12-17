@@ -124,6 +124,7 @@ after_migrate = [
 	"lex.install.ensure_legal_document_upload_capacity",
 	"lex.install.ensure_lexocrates_branding",
 	"lex.client_schema.ensure_client_schema",
+	"lex.security.ensure_controls",
 	"lex.client_schema.migrate_contact_client_links",
 	"lex.install.ensure_app_is_first",
 	"lex.install.ensure_home_workspace_actions",
@@ -242,13 +243,20 @@ has_permission = {
 # ---------------
 # Hook on document methods and events
 
+validate_file_content = ["lex.file_quarantine.check_upload"]
+require_private_file = ["lex.file_quarantine.require_private"]
+validate_attachment_source = ["lex.file_quarantine.validate_attachment_source"]
+
 doc_events = {
+	"Customer": {"validate": "lex.security.protect_client_mfa"},
+	"Lexocrates Portal User": {"validate": "lex.security.protect_client_mfa"},
 	"File": {
 		"before_validate": [
 			"lex.pdf_watermark.enforce_pdf_private_storage",
 			"lex.document_policy.block_matter_attachment",
+			"lex.file_quarantine.protect_file",
 		],
-		"after_insert": "lex.file_quarantine.enqueue_lpo_job_file_scan",
+		"after_insert": "lex.file_quarantine.audit_file",
 	},
 	"User": {
 		"on_update": "lex.portal_audit.sync_portal_user_security",
@@ -302,17 +310,22 @@ doc_events = {
 	},
 }
 
-on_login = "lex.portal_management.validate_login_surface"
-on_session_creation = "lex.portal_audit.audit_login"
+mandatory_two_factor = ["lex.access_security.mandatory_two_factor"]
+auth_hooks = ["lex.access_security.validate_request"]
+revalidate_realtime_sessions = True
+on_login = ["lex.portal_management.validate_login_surface", "lex.access_security.validate_sign_in"]
+on_session_creation = ["lex.access_security.record_factor", "lex.portal_audit.audit_login"]
 on_logout = "lex.portal_audit.audit_logout"
 
 # Scheduled Tasks
 # ---------------
 
 scheduler_events = {
+	"hourly_long": ["lex.security_monitor.run_scheduled_checks"],
 	"hourly": [
 		"lex.chat_automation.publish_sla_breaches",
 		"lex.tasks.expire_portal_security_states",
+		"lex.security.alert_incident_owners",
 		"lex.work_intake.reconcile_funded_intakes",
 		"lex.file_quarantine.rescan_unavailable_files",
 		"lex.sla_engine.publish_assignment_sla_warnings",
@@ -350,6 +363,7 @@ scheduler_events = {
 override_whitelisted_methods = {
 	# Prevent Frappe's generic download endpoint from returning an unmarked PDF.
 	# Non-PDF downloads preserve the framework's normal response behavior.
+	"frappe.core.api.file.zip_files": "lex.pdf_watermark.secure_archive",
 	"frappe.handler.download_file": "lex.pdf_watermark.secure_download_file",
 	"frappe.utils.file_manager.download_file": "lex.pdf_watermark.secure_download_file",
 	"frappe.core.doctype.file.file.download_file": "lex.pdf_watermark.secure_download_file",

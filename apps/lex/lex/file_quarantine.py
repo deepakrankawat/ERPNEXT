@@ -49,7 +49,10 @@ def scan_and_validate_inbound_file(file_doc_name: str) -> dict:
 		_audit_scan(doc, client, "Inbound File Rejected", "Rejected", checksum, str(exc))
 		raise
 
-	status, engine, detail = _run_malware_scan(content)
+	if frappe.flags.lex_clean_digest == checksum:
+		status, engine, detail = "Clean", "ClamAV", "Verified during upload"
+	else:
+		status, engine, detail = _run_malware_scan(content)
 	_set_scan_state(doc.name, status, checksum=checksum, engine=engine, reason=detail)
 	_audit_scan(doc, client, "Inbound File Malware Scan", status, checksum, detail)
 	return {
@@ -62,44 +65,133 @@ def scan_and_validate_inbound_file(file_doc_name: str) -> dict:
 	}
 
 
-def enqueue_lpo_job_file_scan(doc, method=None):
-	"""Queue a malware scan after a Desk attachment is committed to an LPO Job."""
-	if getattr(frappe.flags, "lexocrates_intake_service", False):
-		return
-	if doc.attached_to_doctype != "LPO Job" or not doc.attached_to_name:
-		return
-	frappe.enqueue(
-		"lex.file_quarantine.scan_lpo_job_file_background",
-		queue="short",
-		enqueue_after_commit=True,
-		file_doc_name=doc.name,
-		initiated_by=frappe.session.user,
-	)
+SCAN_FIELDS = ("custom_lex_scan_status", "custom_lex_checksum", "custom_lex_scanned_on",
+	"custom_lex_scanner_engine", "custom_lex_quarantine_reason")
+PROTECTED = {"LPO Job", "LPO Matter", "Lexocrates Work Intake", "Lexocrates Chat Message", "LPO Message"}
 
 
-def scan_lpo_job_file_background(file_doc_name: str, initiated_by: str | None = None):
-	"""Scan a queued Job attachment under its authenticated uploader's identity."""
-	if not frappe.db.exists("File", file_doc_name):
+def _bytes(content):
+	return content.encode() if isinstance(content, str) else content
+
+
+def _preflight(content):
+	"""Reuse a successful verdict only within this request and for identical bytes."""
+	content = _bytes(content)
+	checksum = hashlib.sha256(content).hexdigest()
+	if frappe.flags.lex_clean_digest != checksum:
+		status, engine, detail = _run_malware_scan(content)
+		if status != "Clean":
+			frappe.log_error(title="Upload blocked by security scan", message=f"{status} / {engine} / {checksum}")
+			frappe.throw(_("File withheld. Security scan returned {0}.").format(status), frappe.ValidationError)
+		frappe.flags.lex_clean_digest = checksum
+	return checksum
+
+
+def require_private(filename, doctype):
+	return doctype in PROTECTED or (filename or "").lower().endswith(".pdf")
+
+
+def validate_attachment_source(doc):
+	if doc.flags.uploaded_content or not doc.file_url.startswith("/private/files/"):
 		return
-	doc = frappe.get_doc("File", file_doc_name)
-	if doc.attached_to_doctype != "LPO Job" or not doc.attached_to_name:
+	# Reusing a URL must not move an existing document to a different client
+	# or turn a restricted upload into an ordinary attachment.
+	from lex.pdf_watermark import _resolve_downloadable_file
+
+	source = _resolve_downloadable_file(file_url=doc.file_url)
+	if (doc.attached_to_doctype in PROTECTED or source.attached_to_doctype in PROTECTED) and (
+		(source.attached_to_doctype, source.attached_to_name) != (doc.attached_to_doctype, doc.attached_to_name)
+	):
+		frappe.throw(_("Upload the document directly to its assigned Job."), frappe.PermissionError)
+	verified_content(source)
+
+
+def check_upload(filename, content):
+	# Work Intake saves into private quarantine and records its own synchronous verdict.
+	if frappe.flags.lexocrates_intake_service or frappe.flags.in_install or frappe.flags.in_migrate:
 		return
-	previous_user = frappe.session.user
-	try:
-		if initiated_by and frappe.db.get_value("User", initiated_by, "enabled"):
-			frappe.set_user(initiated_by)
-		else:
-			frappe.set_user("Administrator")
-		return scan_and_validate_inbound_file(file_doc_name)
-	except Exception:
-		frappe.log_error(
-			title="LPO Job Attachment Scan",
-			message=frappe.get_traceback(),
-			reference_doctype="File",
-			reference_name=file_doc_name,
-		)
-	finally:
-		frappe.set_user(previous_user)
+	if not content:
+		frappe.throw(_("An empty file cannot be accepted."))
+	if _bytes(content).startswith(b"%PDF-") and not (filename or "").lower().endswith(".pdf"):
+		frappe.throw(_("PDF documents must use the PDF extension."))
+	_preflight(content)
+
+
+def check_pdf(filename, content):
+	if not filename or not filename.lower().endswith(".pdf") or not content or len(content) > 25 * 1024 * 1024:
+		frappe.throw(_("A non-empty PDF of up to 25 MB is required."))
+	_validate_file_identity(filename, content)
+	return _preflight(content)
+
+
+def protect_file(doc, method=None):
+	if doc.is_folder or frappe.flags.in_install or frappe.flags.in_migrate:
+		return
+	previous = doc.get_doc_before_save()
+	if previous and any(doc.has_value_changed(field) for field in SCAN_FIELDS):
+		frappe.throw(_("Only the scanner may change a file verdict."), frappe.PermissionError)
+	if previous and previous.is_private and (
+		doc.has_value_changed("file_url") or (previous.attached_to_doctype in PROTECTED and
+			(doc.has_value_changed("attached_to_doctype") or doc.has_value_changed("attached_to_name")))
+	):
+		frappe.throw(_("A private client attachment cannot be reassigned."), frappe.PermissionError)
+	if previous and previous.is_private and not doc.is_private:
+		frappe.throw(_("Client documents must stay private."), frappe.PermissionError)
+	if doc.attached_to_doctype in PROTECTED and (not doc.is_private or doc.is_remote_file):
+		frappe.throw(_("Store client documents as private local files."), frappe.PermissionError)
+	if doc.is_remote_file:
+		return
+	if previous and not any(doc.has_value_changed(f) for f in ("file_url", "content_hash", "file_name", "attached_to_doctype", "attached_to_name")):
+		return
+	if frappe.flags.lexocrates_intake_service:
+		doc.custom_lex_scan_status = "Pending"
+		doc.custom_lex_checksum = None
+		return
+	# Read what is actually stored, including files reused by Frappe deduplication.
+	with open(doc.get_full_path(), "rb") as stream:
+		content = stream.read()
+	if content.startswith(b"%PDF-") and not (doc.file_name or "").lower().endswith(".pdf"):
+		frappe.throw(_("PDF documents must use the PDF extension."))
+	if doc.attached_to_doctype in PROTECTED or (doc.file_name or "").lower().endswith(".pdf"):
+		_validate_file_identity(doc.file_name, content)
+	doc.custom_lex_checksum = _preflight(content)
+	doc.custom_lex_scan_status = "Clean"
+	doc.custom_lex_scanner_engine = "ClamAV"
+	doc.custom_lex_scanned_on = now_datetime()
+	doc.custom_lex_quarantine_reason = None
+
+
+def audit_file(doc, method=None):
+	if doc.get("custom_lex_scan_status") == "Clean" and not doc.is_folder and not doc.is_remote_file:
+		_audit_scan(doc, _file_client(doc), "Inbound File Malware Scan", "Clean", doc.custom_lex_checksum, "ClamAV")
+
+
+def verified_content(doc):
+	"""Only the bytes explicitly released by the scanner may be consumed."""
+	if doc.is_remote_file or doc.get("custom_lex_scan_status") != "Clean" or not doc.get("custom_lex_checksum"):
+		frappe.throw(_("This document is quarantined until its scan passes."), frappe.PermissionError)
+	content = _bytes(doc.get_content())
+	if hashlib.sha256(content).hexdigest() != doc.custom_lex_checksum:
+		frappe.throw(_("Document changed after security scanning."), frappe.PermissionError)
+	return content
+
+
+def rescan_legacy_files(after="", limit=25):
+	"""Admin-only CLI batch. Never overwrite a prior verdict or silently bless changed files."""
+	if frappe.session.user != "Administrator":
+		frappe.throw(_("Administrator required."), frappe.PermissionError)
+	batch = frappe.get_all("File", filters={"is_folder": 0, "is_private": 1,
+		"file_url": ["like", "/private/files/%"], "name": [">", after]},
+		or_filters=[["custom_lex_scan_status", "is", "not set"], ["custom_lex_scan_status", "=", "Pending"]],
+		pluck="name", order_by="name asc", limit_page_length=max(1, min(int(limit), 100)))
+	counts = {}
+	for name in batch:
+		try:
+			status = scan_and_validate_inbound_file(name)["status"]
+		except frappe.ValidationError:
+			status = "Rejected"
+		counts[status] = counts.get(status, 0) + 1
+	return {"after": batch[-1] if batch else None, "counts": counts}
 
 
 def rescan_unavailable_files(limit: int = 25):
@@ -266,7 +358,7 @@ def _verify_scan_permission(doc):
 
 def _validate_file_identity(file_name: str, content: bytes):
 	extension = os.path.splitext(file_name.lower())[1]
-	allowed = {".pdf", ".docx", ".doc", ".txt", ".csv", ".jpg", ".jpeg", ".png"}
+	allowed = {".pdf", ".docx", ".doc", ".txt", ".csv", ".md", ".json", ".jpg", ".jpeg", ".png"}
 	if extension not in allowed:
 		frappe.throw(_("File type not permitted by security policy."), frappe.ValidationError)
 	if content.startswith((b"MZ", b"\x7fELF")) or b"<script" in content[:4096].lower():
@@ -285,7 +377,7 @@ def _validate_file_identity(file_name: str, content: bytes):
 			valid[extension] = "[Content_Types].xml" in names and "word/document.xml" in names
 		except (OSError, zipfile.BadZipFile):
 			valid[extension] = False
-	if extension in {".txt", ".csv"}:
+	if extension in {".txt", ".csv", ".md", ".json"}:
 		try:
 			content.decode("utf-8")
 			valid[extension] = b"\x00" not in content
@@ -304,7 +396,7 @@ def _run_malware_scan(content: bytes) -> tuple[str, str, str]:
 		return "Scanner Unavailable", "ClamAV", "ClamAV is not configured; file remains quarantined"
 	try:
 		result = subprocess.run(
-			[executable, "--no-summary", "-"],
+			[executable, "--no-summary", "--alert-exceeds-max=yes", "--max-filesize=500M", "--max-scansize=600M", "-"],
 			input=content,
 			capture_output=True,
 			timeout=60,

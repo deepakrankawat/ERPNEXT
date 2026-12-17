@@ -2251,8 +2251,6 @@ def _require_portal_user():
 	actor = get_portal_user()
 	if not actor or actor.account_status != "Active":
 		frappe.throw(_("An active Lexocrates Portal User account is required."), frappe.PermissionError)
-	if actor.mfa_required and not frappe.db.get_single_value("System Settings", "enable_two_factor_auth"):
-		frappe.throw(_("Multi-factor authentication is required for this account but is not enabled on the site."), frappe.PermissionError)
 	return actor
 
 
@@ -2263,8 +2261,6 @@ def _require_intake_access(intake, actor=None):
 		return doc, actor
 	if not actor or actor.account_status != "Active" or actor.client != doc.client:
 		frappe.throw(_("You cannot access this Work Intake."), frappe.PermissionError)
-	if actor.mfa_required and not frappe.db.get_single_value("System Settings", "enable_two_factor_auth"):
-		frappe.throw(_("Multi-factor authentication is required for this account but is not enabled on the site."), frappe.PermissionError)
 	if actor.matter_access_scope != "All Client Matters" and doc.portal_user != actor.name:
 		frappe.throw(_("You cannot access this Work Intake."), frappe.PermissionError)
 	return doc, actor

@@ -155,6 +155,9 @@ def save_file(fname, content, dt, dn, folder=None, decode=False, is_private=0, d
 		content = safe_b64decode(content)
 
 	file_size = check_max_file_size(content)
+	if call_hook_method("require_private_file", fname, dt):
+		is_private = 1
+	call_hook_method("validate_file_content", fname, content)
 	content_hash = get_content_hash(content)
 	content_type = mimetypes.guess_type(fname)[0]
 	fname = get_file_name(fname, content_hash[-6:])
@@ -180,6 +183,7 @@ def save_file(fname, content, dt, dn, folder=None, decode=False, is_private=0, d
 	)
 
 	f = frappe.get_doc(file_data)
+	f.flags.uploaded_content = True
 	f.flags.ignore_permissions = True
 	try:
 		f.insert()

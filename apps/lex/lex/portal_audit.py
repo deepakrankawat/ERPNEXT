@@ -97,6 +97,8 @@ def audit_logout(login_manager=None):
 		pass
 	portal_user = _portal_user_for(user)
 	if not portal_user:
+		if user and user != "Guest" and frappe.get_cached_value("User", user, "user_type") == "System User":
+			create_portal_audit_event(client=None, user=user, action="Staff logout")
 		return
 	create_portal_audit_event(
 		client=portal_user.client,
@@ -114,11 +116,10 @@ def sync_portal_user_security(doc, method=None):
 	portal_user = frappe.db.get_value("Lexocrates Portal User", {"user": doc.name}, "name")
 	if not portal_user:
 		return
-	mfa_enabled = int(bool(frappe.db.get_single_value("System Settings", "enable_two_factor_auth")))
 	frappe.db.set_value(
 		"Lexocrates Portal User",
 		portal_user,
-		{"last_login": doc.last_login or None, "mfa_enabled": mfa_enabled},
+		{"last_login": doc.last_login or None},
 		update_modified=False,
 	)
 	from lex.client_schema import schedule_portal_contact_cleanup

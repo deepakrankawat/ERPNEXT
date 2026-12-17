@@ -33,8 +33,9 @@ HASH_FIELDS_V1 = (
 	"details",
 )
 HASH_FIELDS_V2 = HASH_FIELDS_V1 + ("user_agent",)
-HASH_FIELDS_BY_VERSION = {1: HASH_FIELDS_V1, 2: HASH_FIELDS_V2}
-CURRENT_HASH_VERSION = 2
+HASH_FIELDS_V3 = HASH_FIELDS_V2 + ("chain_position", "chain_scope", "name")
+HASH_FIELDS_BY_VERSION = {1: HASH_FIELDS_V1, 2: HASH_FIELDS_V2, 3: HASH_FIELDS_V3}
+CURRENT_HASH_VERSION = 3
 
 
 def compute_audit_event_hash(event_doc: dict, previous_hash: str = "", hash_version: int | None = None) -> str:
@@ -63,24 +64,19 @@ def verify_audit_trail_integrity(client_id: str | None = None) -> dict:
 			frappe.throw(_("You cannot verify another Client's audit trail."), frappe.PermissionError)
 		client_id = portal_user.client
 	filters = {"client": client_id} if client_id else {}
-	events = frappe.get_all(
-		"Lexocrates Portal Audit Event",
-		filters=filters,
-		fields=["name", *HASH_FIELDS_V2, "creation", "chain_scope", "previous_hash", "event_hash", "hash_version"],
-		order_by="chain_scope asc, event_timestamp asc, creation asc, name asc",
-		limit_page_length=10000,
-	)
-
+	checked = 0
 	previous_by_scope = {}
 	tampered_events = []
 
-	for event in events:
-		scope = event.chain_scope or event.client or "__GLOBAL__"
+	for event in _iter_events(filters):
+		checked += 1
+		scope = event.client or "__GLOBAL__"
 		previous_hash = previous_by_scope.get(scope, GENESIS_HASH)
 		version = event.hash_version if event.hash_version in HASH_FIELDS_BY_VERSION else None
 		computed = compute_audit_event_hash(event, previous_hash, hash_version=version) if version else None
 		if (
 			version is None
+			or event.chain_scope != scope
 			or event.previous_hash != previous_hash
 			or event.event_hash != computed
 		):
@@ -89,26 +85,42 @@ def verify_audit_trail_integrity(client_id: str | None = None) -> dict:
 
 	return {
 		"verified": len(tampered_events) == 0,
-		"total_events_checked": len(events),
+		"total_events_checked": checked,
 		"tampered_events_count": len(tampered_events),
 		"tampered_events": tampered_events,
 		"final_chain_hashes": previous_by_scope,
 	}
 
 
+def _iter_events(filters):
+	offset = 0
+	while True:
+		batch = frappe.get_all(
+			"Lexocrates Portal Audit Event",
+			filters=filters,
+			fields=[*HASH_FIELDS_V3, "creation", "previous_hash", "event_hash", "hash_version"],
+			order_by="client asc, chain_position asc, event_timestamp asc, creation asc, name asc",
+			limit_start=offset, limit_page_length=1000,
+		)
+		yield from batch
+		if len(batch) < 1000:
+			return
+		offset += len(batch)
+
+
 def backfill_audit_hash_chain():
 	"""One-time migration for legacy immutable events created before hash columns existed."""
 	if not frappe.db.exists("DocType", "Lexocrates Portal Audit Event"):
 		return
-	events = frappe.get_all(
-		"Lexocrates Portal Audit Event",
-		fields=["name", *HASH_FIELDS_V1, "creation", "client"],
-		order_by="event_timestamp asc, creation asc, name asc",
-		limit_page_length=0,
-	)
+	marker = "lex.audit_worm_chain.legacy_backfill_v1"
+	if frappe.db.exists("Patch Log", {"patch": marker}):
+		return
 	previous_by_scope = {}
-	for event in events:
+	for event in _iter_events({}):
 		scope = event.client or "__GLOBAL__"
+		if event.event_hash or event.previous_hash or event.chain_scope:
+			previous_by_scope[scope] = event.event_hash
+			continue
 		previous_hash = previous_by_scope.get(scope, GENESIS_HASH)
 		event_hash = compute_audit_event_hash(event, previous_hash, hash_version=1)
 		frappe.db.set_value(
@@ -123,3 +135,4 @@ def backfill_audit_hash_chain():
 			update_modified=False,
 		)
 		previous_by_scope[scope] = event_hash
+	frappe.get_doc(doctype="Patch Log", patch=marker).insert(ignore_permissions=True)

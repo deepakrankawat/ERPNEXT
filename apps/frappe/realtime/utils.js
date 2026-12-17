@@ -18,10 +18,16 @@ function frappe_request(path, socket) {
 		.set("Host", site_name || socket.request.headers.host || "")
 		.set("X-Frappe-Site-Name", site_name || "");
 
+	// The application validates the proxy key and certificate before granting device access.
+	for (const header of ["x-lex-device-key", "x-lex-device-cert"]) {
+		const value = socket.request.headers[header];
+		if (typeof value === "string" && value) partial_req.set(header, value);
+	}
+
 	if (socket.authorization_header) {
 		return partial_req.set("Authorization", socket.authorization_header);
 	} else if (socket.sid) {
-		return partial_req.query({ sid: socket.sid });
+		return partial_req.set("Cookie", "sid=" + encodeURIComponent(socket.sid));
 	}
 	return partial_req;
 }

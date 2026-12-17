@@ -410,6 +410,9 @@ def _normalize_attachments(value) -> list[str]:
 				"File", "read", doc=file_row.name
 			):
 				frappe.throw(_("You cannot attach file {0}.").format(frappe.bold(url)))
+		from lex.file_quarantine import verified_content
+
+		verified_content(frappe.get_doc("File", file_row.name))
 		normalized.append(url)
 	return normalized
 

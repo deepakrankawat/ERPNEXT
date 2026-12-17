@@ -140,6 +140,7 @@ def get_user_info():
 	return {
 		"user": frappe.session.user,
 		"user_type": user_type,
+		"revalidate": bool(frappe.get_hooks("revalidate_realtime_sessions")),
 	}
 
 

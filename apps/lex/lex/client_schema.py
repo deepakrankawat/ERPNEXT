@@ -8,6 +8,10 @@ from frappe.model.naming import make_autoname
 CLIENT_CUSTOM_FIELDS = {
 	"Customer": [
 		{
+			"fieldname": "custom_lex_require_mfa", "label": "Require MFA for all portal members",
+			"fieldtype": "Check", "default": "0", "insert_after": "customer_name",
+		},
+		{
 			"fieldname": "custom_lexocrates_client_id",
 			"label": "Lexocrates Client ID",
 			"fieldtype": "Data",

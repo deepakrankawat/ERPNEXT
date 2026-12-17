@@ -946,6 +946,9 @@ def send_email_login_link(email: str, redirect_to: str | None = None):
 	if not frappe.db.exists("User", email):
 		frappe.throw(_("No registered user account found with this email address."), frappe.DoesNotExistError)
 
+	from lex.access_security import check_email_login
+
+	check_email_login(email)
 	user_doc = frappe.get_doc("User", email)
 	if not user_doc.enabled:
 		frappe.throw(_("This user account is disabled."), frappe.PermissionError)
@@ -1097,6 +1100,9 @@ def send_client_email_login_link(email: str, redirect_to: str | None = None):
 	if not frappe.db.exists("User", email):
 		frappe.throw(_("No registered client account found with this email address."), frappe.DoesNotExistError)
 
+	from lex.access_security import check_email_login
+
+	check_email_login(email)
 	portal_user = _require_active_client_login_profile(email)
 
 	token = secrets.token_urlsafe(32)
@@ -1176,6 +1182,9 @@ def verify_email_login_token(token: str):
 		# a passwordless link must never grant a staff/System User session.
 		frappe.throw(_("This login link can no longer be used for this account."), frappe.PermissionError)
 
+	from lex.access_security import check_email_login
+
+	check_email_login(user)
 	if token_data.get("portal_client"):
 		_require_active_client_login_profile(user)
 		redirect_to = _safe_client_redirect(redirect_to)

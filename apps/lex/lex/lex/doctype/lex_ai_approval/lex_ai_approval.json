@@ -1,0 +1,147 @@
+{
+ "doctype": "DocType",
+ "name": "Lex AI Approval",
+ "module": "Lex",
+ "engine": "InnoDB",
+ "autoname": "format:AIA-{YYYY}-{#####}",
+ "track_changes": 1,
+ "creation": "2026-12-17 09:00:00.000000",
+ "modified": "2026-12-17 09:00:00.000000",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  },
+  {
+   "role": "Lexocrates Compliance Officer",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "client",
+   "label": "Client",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "job",
+   "label": "Job",
+   "fieldtype": "Link",
+   "options": "LPO Job",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "provider",
+   "label": "Provider",
+   "fieldtype": "Select",
+   "options": "OpenAI\nAnthropic\nGoogle Gemini",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "use_case",
+   "label": "Exact approved use",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "description": "Job Legal Copilot, Matter Job AI Review, or AI Doc - followed by the service name."
+  },
+  {
+   "fieldname": "location",
+   "label": "Processing locations",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "retention",
+   "label": "Retention and deletion terms",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "terms_reference",
+   "label": "Confidentiality and no-training terms reference",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "no_training",
+   "label": "Provider contract excludes model training",
+   "fieldtype": "Check",
+   "reqd": 1
+  },
+  {
+   "fieldname": "authorized_by",
+   "label": "Client signatory",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "evidence",
+   "label": "Written client approval reference",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "label": "Client approved on",
+   "fieldtype": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_until",
+   "label": "Valid through",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "verified_by",
+   "label": "Verified by",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revoked",
+   "label": "Revoked",
+   "fieldtype": "Check",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "revocation_reason",
+   "label": "Reason for revocation",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "field_order": [
+  "client",
+  "job",
+  "provider",
+  "use_case",
+  "location",
+  "retention",
+  "terms_reference",
+  "no_training",
+  "authorized_by",
+  "evidence",
+  "approved_on",
+  "valid_until",
+  "verified_by",
+  "revoked",
+  "revocation_reason"
+ ]
+}

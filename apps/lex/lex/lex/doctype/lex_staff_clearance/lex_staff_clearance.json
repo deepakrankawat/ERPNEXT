@@ -1,0 +1,104 @@
+{
+ "doctype": "DocType",
+ "name": "Lex Staff Clearance",
+ "module": "Lex",
+ "engine": "InnoDB",
+ "autoname": "field:staff_user",
+ "track_changes": 1,
+ "creation": "2026-12-17 09:00:00.000000",
+ "modified": "2026-12-17 09:00:00.000000",
+ "owner": "Administrator",
+ "modified_by": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  },
+  {
+   "role": "Lexocrates Compliance Officer",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "staff_user",
+   "label": "Staff account",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Pending\nCleared\nRevoked",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "screening_ref",
+   "label": "Background check record",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "screened_on",
+   "label": "Screening completed",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "undertaking_ref",
+   "label": "Confidentiality undertaking record",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "signed_on",
+   "label": "Undertaking signed",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "training_ref",
+   "label": "LexLearn certificate or training record",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "trained_on",
+   "label": "Security, privacy and AI training completed",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "valid_until",
+   "label": "Clearance and training valid through",
+   "fieldtype": "Date",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "verified_by",
+   "label": "Verified by",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  }
+ ],
+ "field_order": [
+  "staff_user",
+  "status",
+  "screening_ref",
+  "screened_on",
+  "undertaking_ref",
+  "signed_on",
+  "training_ref",
+  "trained_on",
+  "valid_until",
+  "verified_by"
+ ]
+}

@@ -1,6 +1,5 @@
 const cookie = require("cookie");
-const request = require("superagent");
-const { get_url } = require("../utils");
+const { frappe_request } = require("../utils");
 
 const { get_conf } = require("../../node_utils");
 const conf = get_conf();
@@ -39,30 +38,41 @@ function authenticate_with_frappe(socket, next) {
 		return;
 	}
 
-	let auth_req = request
-		.get(get_url(socket, "/api/method/frappe.realtime.get_user_info"))
-		.set("Host", site_name || socket.request.headers.host || "")
-		.set("X-Frappe-Site-Name", site_name || "");
-
-	if (authorization_header) {
-		auth_req = auth_req.set("Authorization", authorization_header);
-	} else if (cookies.sid) {
-		auth_req = auth_req.query({ sid: cookies.sid });
-	}
-
-	auth_req
-		.type("form")
-		.then((res) => {
-			socket.user = res.body.message.user;
-			socket.user_type = res.body.message.user_type;
-			socket.sid = cookies.sid;
-			socket.authorization_header = authorization_header;
-			socket.site_name = site_name;
+	socket.sid = cookies.sid;
+	socket.authorization_header = authorization_header;
+	socket.site_name = site_name;
+	user_info(socket)
+		.then(({ user, user_type, revalidate }) => {
+			socket.user = user;
+			socket.user_type = user_type;
+			if (revalidate && user !== "Guest") monitor_access(socket);
 			next();
 		})
-		.catch((e) => {
-			next(new Error(`Unauthorized: ${e}`));
-		});
+		.catch(() => next(new Error("Unauthorized")));
+}
+
+async function user_info(socket) {
+	const res = await frappe_request("/api/method/frappe.realtime.get_user_info", socket)
+		.timeout({ response: 10000, deadline: 15000 });
+	return res.body.message;
+}
+
+function monitor_access(socket) {
+	let timer;
+	async function recheck() {
+		try {
+			const current = await user_info(socket);
+			if (current.user === socket.user && current.user_type === socket.user_type && socket.connected) {
+				timer = setTimeout(recheck, 60000);
+				return;
+			}
+		} catch {
+			// Close a connection whose current authorization cannot be confirmed.
+		}
+		socket.disconnect();
+	}
+	socket.once("disconnect", () => clearTimeout(timer));
+	timer = setTimeout(recheck, 60000);
 }
 
 function get_site_name(socket) {

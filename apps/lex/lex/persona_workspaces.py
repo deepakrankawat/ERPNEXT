@@ -263,6 +263,22 @@ WORKSPACES = (
 		sequence_id=8,
 	),
 	PersonaWorkspace(
+		"Security & Compliance Workspace",
+		("System Manager", "Lexocrates Compliance Officer"),
+		"Review security controls, record evidence and manage access decisions.",
+		shortcuts=(
+			Shortcut("Security & Compliance", "Page", "security-compliance", color="#168579"),
+			Shortcut("Controls", "DocType", "Lex Security Control", "List"),
+			Shortcut("Incident Register", "DocType", "Lex Security Incident", "List"),
+			Shortcut("AI Approvals", "DocType", "Lex AI Approval", "List"),
+			Shortcut("Staff Clearance", "DocType", "Lex Staff Clearance", "List"),
+			Shortcut("Approved Devices", "DocType", "Lex Approved Device", "List"),
+			Shortcut("Audit History", "DocType", "Lexocrates Portal Audit Event", "List"),
+		),
+		icon="shield",
+		sequence_id=17.5,
+	),
+	PersonaWorkspace(
 		"Compliance Workspace",
 		("Lexocrates Compliance Officer", "Lexocrates Director"),
 		"Compliance actions, retention evidence, incidents, audit trail, risk, and policies.",
@@ -271,9 +287,10 @@ WORKSPACES = (
 			Shortcut("Compliance Tasks", "DocType", "Lexocrates Portal Audit Event", "List"),
 			Shortcut("Retention", "DocType", "File", "List"),
 			Shortcut("Data Requests", "DocType", "Issue", "List"),
-			Shortcut("Incident Register", "DocType", "Lexocrates Portal Audit Event", "List"),
-			Shortcut("Audit Trails", "DocType", "Version", "List"),
-			Shortcut("Risk Register", "DocType", "Lexocrates Portal Audit Event", "List"),
+			Shortcut("Security & Compliance", "Page", "security-compliance", color="#168579"),
+			Shortcut("Incident Register", "DocType", "Lex Security Incident", "List"),
+			Shortcut("Audit Trails", "DocType", "Lexocrates Portal Audit Event", "List"),
+			Shortcut("Risk Register", "DocType", "Lex Security Control", "List"),
 			Shortcut("Policies", "DocType", "File", "List"),
 			CHAT,
 		),
@@ -303,6 +320,7 @@ WORKSPACES = (
 		"Users, roles, permissions, integrations, email, automation, health, and logs.",
 		("System Errors - 24 Hours", "Chat Messages Today"),
 		(
+			Shortcut("Security & Compliance", "Page", "security-compliance", color="#168579"),
 			Shortcut("Users", "DocType", "User", "List"),
 			Shortcut("Roles", "DocType", "Role", "List"),
 			Shortcut("Permissions", "DocType", "DocPerm", "List"),
@@ -652,6 +670,8 @@ def _upsert_workspace(spec: PersonaWorkspace):
 
 def get_workspace_roles(spec: PersonaWorkspace) -> tuple[str, ...]:
 	"""Return functional roles plus company/system administrative access."""
+	if spec.name == "Security & Compliance Workspace":
+		return spec.roles
 	return tuple(dict.fromkeys((*spec.roles, *ADMIN_WORKSPACE_ROLES)))
 
 

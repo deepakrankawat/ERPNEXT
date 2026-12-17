@@ -429,6 +429,7 @@ def _call_openai_responses(model, prompt, api_key, max_tokens, settings, timeout
 			"max_output_tokens": max_tokens,
 			"store": False,
 		},
+		allow_redirects=False,
 		timeout=timeout,
 	)
 	_raise_for_status("OpenAI", response, model)
@@ -461,6 +462,7 @@ def _call_openai_chat(model, prompt, api_key, max_tokens, settings, timeout):
 			],
 			"max_tokens": max_tokens,
 		},
+		allow_redirects=False,
 		timeout=timeout,
 	)
 	_raise_for_status("OpenAI", response, model)
@@ -482,6 +484,7 @@ def _call_anthropic(model, prompt, api_key, max_tokens, settings, timeout):
 			"messages": [{"role": "user", "content": prompt}],
 			"max_tokens": max_tokens,
 		},
+		allow_redirects=False,
 		timeout=timeout,
 	)
 	_raise_for_status("Anthropic", response, model)
@@ -504,6 +507,7 @@ def _call_gemini(model, prompt, api_key, max_tokens, settings, timeout):
 			"contents": [{"role": "user", "parts": [{"text": prompt}]}],
 			"generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.2},
 		},
+		allow_redirects=False,
 		timeout=timeout,
 	)
 	_raise_for_status("Google Gemini", response, model)
@@ -524,6 +528,7 @@ def _call_custom_gateway(endpoint, provider, model, prompt, api_key, max_tokens,
 		endpoint,
 		headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
 		json={"provider": provider, "model": model, "prompt": prompt, "max_tokens": max_tokens, "correlation_id": correlation_id},
+		allow_redirects=False,
 		timeout=timeout,
 	)
 	_raise_for_status(provider, response, model)
@@ -622,7 +627,10 @@ def _base_url(provider: str, settings=None) -> str:
 		"Google Gemini": "gemini_base_url",
 	}
 	value = settings.get(fields[provider]) if settings and hasattr(settings, "get") else None
-	return str(value or defaults[provider]).rstrip("/")
+	url = str(value or defaults[provider]).rstrip("/")
+	if not url.startswith("https://"):
+		frappe.throw(_("AI connections require HTTPS."), frappe.PermissionError)
+	return url
 
 
 def _timeout(settings=None, explicit=None) -> int:
@@ -646,7 +654,10 @@ def _anthropic_headers(api_key):
 def _custom_gateway(provider):
 	config = frappe.conf.get("lexocrates_ai_providers", {})
 	if isinstance(config, dict) and isinstance(config.get(provider), dict):
-		return config[provider].get("endpoint")
+		endpoint = config[provider].get("endpoint")
+		if endpoint and not endpoint.startswith("https://"):
+			frappe.throw(_("AI gateways require HTTPS."), frappe.PermissionError)
+		return endpoint
 	return None
 
 

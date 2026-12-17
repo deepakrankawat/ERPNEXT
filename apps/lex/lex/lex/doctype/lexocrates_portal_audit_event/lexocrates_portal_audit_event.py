@@ -14,23 +14,31 @@ class LexocratesPortalAuditEvent(Document):
 	def before_insert(self):
 		if not getattr(frappe.flags, "lexocrates_portal_audit", False):
 			frappe.throw(_("Portal audit events can only be created by the audit service."), frappe.PermissionError)
-		from lex.audit_worm_chain import CURRENT_HASH_VERSION, GENESIS_HASH, compute_audit_event_hash
+		from lex.audit_worm_chain import CURRENT_HASH_VERSION, GENESIS_HASH
 
 		self.chain_scope = self.client or "__GLOBAL__"
+		# Serialize writers even for the first event in a scope. Use a current read
+		# after acquiring the lock so parallel requests cannot fork a chain.
+		frappe.db.get_value("Customer" if self.client else "DocType",
+			self.client or self.doctype, "name", for_update=True)
+		self.event_timestamp = frappe.utils.now_datetime()
 		previous = frappe.db.get_value(
 			"Lexocrates Portal Audit Event",
 			{"chain_scope": self.chain_scope},
-			["name", "event_hash"],
-			order_by="event_timestamp desc, creation desc, name desc",
-			as_dict=True,
+			["name", "event_hash", "chain_position"],
+			order_by="chain_position desc, event_timestamp desc, creation desc, name desc",
+			as_dict=True, for_update=True,
 		)
+		# Wall time can go backwards at a timezone or daylight saving change.
+		self.chain_position = (int(previous.chain_position or 0) if previous else 0) + 1
 		self.previous_hash = previous.event_hash if previous and previous.event_hash else GENESIS_HASH
 		self.hash_version = CURRENT_HASH_VERSION
-		self.event_hash = compute_audit_event_hash(self.as_dict(), self.previous_hash, hash_version=CURRENT_HASH_VERSION)
 
 	def before_save(self):
 		if not self.is_new():
 			frappe.throw(_("Portal audit events are immutable."), frappe.PermissionError)
+		from lex.audit_worm_chain import compute_audit_event_hash
+		self.event_hash = compute_audit_event_hash(self.as_dict(), self.previous_hash, hash_version=self.hash_version)
 
 	def on_trash(self):
 		frappe.throw(_("Portal audit events cannot be deleted."), frappe.PermissionError)
@@ -75,6 +83,11 @@ def get_permission_query_conditions(user=None):
 
 
 def on_doctype_update():
+	frappe.db.add_index(
+		"Lexocrates Portal Audit Event",
+		["chain_scope", "chain_position"],
+		index_name="portal_audit_chain_position",
+	)
 	frappe.db.add_index(
 		"Lexocrates Portal Audit Event",
 		["client", "event_timestamp"],

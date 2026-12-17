@@ -121,6 +121,10 @@ server {
     # Maximum file upload size for Frappe/ERPNext attachments
     client_max_body_size 100M;
 
+    # Certbot will add the TLS listener. Apply ops/SECURITY.md before enabling logins.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location ^~ /backups/ { return 404; }
+
     # Main Frappe HTTP Application
     location / {
         proxy_pass http://127.0.0.1:8000;
@@ -129,6 +133,8 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Lex-Device-Key "";
+        proxy_set_header X-Lex-Device-Cert "";
         proxy_read_timeout 300s;
         proxy_connect_timeout 300s;
         proxy_send_timeout 300s;
@@ -145,6 +151,8 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Lex-Device-Key "";
+        proxy_set_header X-Lex-Device-Cert "";
         proxy_set_header Origin $http_origin;
 
         # Keep WebSocket connection alive (prevent 60s drop)
@@ -164,7 +172,7 @@ sudo systemctl reload nginx
 
 ### Step 3: Issue SSL Certificate
 ```bash
-sudo certbot --nginx -d engine.lexocrates.com
+sudo certbot --nginx --redirect -d engine.lexocrates.com
 ```
 
 ---
@@ -182,3 +190,5 @@ Add to root crontab (`sudo crontab -e`):
 ```cron
 0 2 * * * cd /opt/erpnext-lpo && docker compose -f docker-compose.prod.yml exec -T frappe-web bench --site engine.lexocrates.com backup --with-files > /dev/null 2>&1
 ```
+
+For production security settings, storage checks, audit verification and encrypted off-site recovery, follow the [Security & Compliance runbook](ops/SECURITY.md).

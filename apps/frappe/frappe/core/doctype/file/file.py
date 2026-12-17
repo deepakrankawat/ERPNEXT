@@ -93,6 +93,8 @@ class File(Document):
 	def before_insert(self):
 		# Ensure correct formatting and type
 		self.file_url = unquote(self.file_url) if self.file_url else ""
+		if not self.is_folder:
+			call_hook_method("validate_attachment_source", self)
 
 		self.set_folder_name()
 		self.set_is_private()
@@ -700,6 +702,9 @@ class File(Document):
 
 		self.is_private = cint(self.is_private)
 		self.content_type = mimetypes.guess_type(self.file_name)[0]
+		if call_hook_method("require_private_file", self.file_name, self.attached_to_doctype):
+			self.is_private = 1
+		call_hook_method("validate_file_content", self.file_name, self._content)
 
 		# transform file content based on site settings
 		if (

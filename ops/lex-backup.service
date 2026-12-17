@@ -1,0 +1,13 @@
+[Unit]
+Description=Verify encrypted ERPNext storage and recover the new off-site snapshot
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+WorkingDirectory=/opt/erpnext-lpo
+EnvironmentFile=/etc/lex-backup.env
+ExecStart=/usr/bin/python3 /opt/erpnext-lpo/ops/security_backup.py --backup ${SITE_NAME}
+TimeoutStartSec=6h

@@ -170,6 +170,9 @@ def after_install():
 	from lex.persona_workspaces import ensure_persona_workspaces
 
 	ensure_persona_workspaces()
+	from lex.security import ensure_controls
+
+	ensure_controls()
 	from lex.ai_document_engine import ensure_default_ai_document_services
 
 	ensure_default_ai_document_services()

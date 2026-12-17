@@ -58,6 +58,9 @@ mkdir -p sites logs
 
 echo "[1/6] Validating and building the production stack..."
 docker compose -f "$COMPOSE_FILE" config --quiet
+if [ "${LEX_REQUIRE_ENCRYPTED_STORAGE:-0}" = "1" ]; then
+	python3 ops/security_backup.py || fail "Current database, file, log or Redis storage is unverified."
+fi
 # Build the shared application image once. `docker compose build` previously
 # built the same 4GB+ Dockerfile independently for every Frappe service and
 # could stall a production VPS while exporting several copies concurrently.
@@ -140,6 +143,9 @@ bench_exec bench --site "$SITE_NAME" clear-cache
 
 echo "[6/6] Restarting and checking web/realtime service health..."
 docker compose -f "$COMPOSE_FILE" restart "$WEB_SERVICE" socketio scheduler worker-short worker-long
+if [ "${LEX_REQUIRE_ENCRYPTED_STORAGE:-0}" = "1" ]; then
+	python3 ops/security_backup.py || fail "Recheck the deployed storage mounts."
+fi
 
 for attempt in $(seq 1 30); do
 	if docker compose -f "$COMPOSE_FILE" exec -T socketio \

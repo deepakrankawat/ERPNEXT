@@ -57,19 +57,14 @@ def _get_authorized_job(job_id: str, ptype: str = "write"):
 def _validate_job_source_file(job_id: str, file_url: str | None):
 	if not file_url:
 		return
-	if not frappe.db.exists(
-		"File",
-		{
-			"file_url": file_url,
-			"attached_to_doctype": "LPO Job",
-			"attached_to_name": job_id,
-			"is_folder": 0,
-		},
-	):
-		frappe.throw(
-			_("The selected source file is not attached to Job {0}.").format(job_id),
-			frappe.PermissionError,
-		)
+	from lex.file_quarantine import verified_content
+
+	file_id = frappe.db.get_value("File", {
+		"file_url": file_url, "attached_to_doctype": "LPO Job", "attached_to_name": job_id, "is_private": 1,
+	}, "name")
+	if not file_id:
+		frappe.throw(_("The source must be a private document of this Job."), frappe.PermissionError)
+	verified_content(frappe.get_doc("File", file_id))
 
 
 def extract_text_from_file(
@@ -83,43 +78,16 @@ def extract_text_from_file(
 	if not file_url_or_path:
 		return "", "", 0, 0
 
-	raw_bytes = None
-	file_name = os.path.basename(file_url_or_path)
+	from lex.file_quarantine import verified_content
 
-	# Try fetching via Frappe File doctype
-	if file_doc_name and frappe.db.exists("File", file_doc_name):
-		file_doc = frappe.get_doc("File", file_doc_name)
-		file_name = file_doc.file_name or file_name
-		content = file_doc.get_content()
-		if isinstance(content, bytes):
-			raw_bytes = content
-		elif isinstance(content, str):
-			raw_bytes = content.encode("utf-8")
-	elif frappe.db.exists("File", {"file_url": file_url_or_path}):
-		matching_files = frappe.get_all(
-			"File", filters={"file_url": file_url_or_path}, pluck="name", order_by="creation desc", limit=1
-		)
-		file_doc = frappe.get_doc("File", matching_files[0])
-		file_name = file_doc.file_name or file_name
-		content = file_doc.get_content()
-		if isinstance(content, bytes):
-			raw_bytes = content
-		elif isinstance(content, str):
-			raw_bytes = content.encode("utf-8")
-
-	# Fallback: check direct file path on disk
-	if raw_bytes is None:
-		site_path = frappe.get_site_path()
-		candidate_paths = [
-			file_url_or_path,
-			os.path.join(site_path, "public", file_url_or_path.lstrip("/")),
-			os.path.join(site_path, file_url_or_path.lstrip("/")),
-		]
-		for p in candidate_paths:
-			if os.path.exists(p) and os.path.isfile(p):
-				with open(p, "rb") as f:
-					raw_bytes = f.read()
-				break
+	from frappe.core.doctype.file.utils import find_file_by_url
+	file_doc = frappe.get_doc("File", file_doc_name) if file_doc_name else find_file_by_url(file_url_or_path)
+	if not file_doc:
+		frappe.throw(_("A managed source file is required."), frappe.PermissionError)
+	if file_doc.file_url != file_url_or_path or not file_doc.is_private or not file_doc.is_downloadable():
+		frappe.throw(_("Document access denied."), frappe.PermissionError)
+	file_name = file_doc.file_name
+	raw_bytes = verified_content(file_doc)
 
 	if not raw_bytes:
 		return f"[Document Reference: {file_name}]", "", 0, 0

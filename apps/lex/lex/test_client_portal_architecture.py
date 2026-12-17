@@ -28,6 +28,21 @@ from lex.file_quarantine import release_internally_generated_file
 STRONG_TEST_PASSWORD = "Correct-Harbor-Legal-Portal-2026!"
 
 
+def _research_intake(**values):
+	from lex.lex.doctype.master_service_level_agreement import master_service_level_agreement as sla
+	from lex.client_access import get_portal_user
+
+	master = sla.get_or_create_pending_master_sla(get_portal_user().client)
+	sla.accept(master.name, "Test Client", "Partner", **dict.fromkeys(sla.ACK_FIELDS, 1))
+	return work_intake.create_work_intake(
+		legal_questions="What law applies?", factual_background="Contract renewal",
+		deliverable_format="Short Research Note", citation_style="McGill Guide",
+		instructing_contact_name="Test Client", instructing_contact_role="Partner",
+		instructing_contact_email=frappe.session.user, data_handling_restrictions="No additional restrictions",
+		**values,
+	)
+
+
 class TestClientPortalArchitecture(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
@@ -444,7 +459,7 @@ class TestClientPortalArchitecture(FrappeTestCase):
 		user = _make_user()
 		_make_portal_user(user.name, client, "Client Administrator")
 		frappe.set_user(user.name)
-		result = work_intake.create_work_intake(
+		result = _research_intake(
 			intake_title="Workspace Matter",
 			service_type="Legal Research",
 			jurisdiction="India",
@@ -467,7 +482,7 @@ class TestClientPortalArchitecture(FrappeTestCase):
 		user = _make_user()
 		portal_user = _make_portal_user(user.name, client, "Client Administrator")
 		frappe.set_user(user.name)
-		created = work_intake.create_work_intake(
+		created = _research_intake(
 			intake_title="Client cancellable Job",
 			service_type="Legal Research",
 			jurisdiction="Canada",
@@ -524,7 +539,7 @@ class TestClientPortalArchitecture(FrappeTestCase):
 		user = _make_user()
 		_make_portal_user(user.name, client, "Client Administrator")
 		frappe.set_user(user.name)
-		created = work_intake.create_work_intake(
+		created = _research_intake(
 			intake_title="Matter deletion guard",
 			service_type="Legal Research",
 			jurisdiction="India",
@@ -542,7 +557,7 @@ class TestClientPortalArchitecture(FrappeTestCase):
 		user = _make_user()
 		_make_portal_user(user.name, client, "Client Administrator")
 		frappe.set_user(user.name)
-		created = work_intake.create_work_intake(
+		created = _research_intake(
 			intake_title="Payment-started Job",
 			service_type="Legal Research",
 			jurisdiction="Canada",
@@ -566,7 +581,7 @@ class TestClientPortalArchitecture(FrappeTestCase):
 		user = _make_user()
 		_make_portal_user(user.name, client, "Client Administrator")
 		frappe.set_user(user.name)
-		created = work_intake.create_work_intake(
+		created = _research_intake(
 			intake_title="Payment-received Job",
 			service_type="Legal Research",
 			jurisdiction="Canada",
@@ -950,7 +965,7 @@ class TestClientPortalArchitecture(FrappeTestCase):
 			"doctype": "LPO Job",
 			"job_title": "Client preview approval",
 			"engagement": matter.name,
-			"job_type": "Contract Review",
+			"job_type": "Summarization",
 			"job_status": "Draft",
 			"assigned_analyst": "Administrator",
 			"qa_required": 0,

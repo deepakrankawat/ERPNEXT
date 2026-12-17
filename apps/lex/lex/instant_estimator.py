@@ -64,6 +64,8 @@ def _store_instant_estimate_document_on_job(job, filename: str, pdf_bytes: bytes
 		)
 
 	scan = scan_and_validate_inbound_file(file_doc.name)
+	if not scan["quarantine_passed"]:
+		frappe.throw(_("Security scan must pass before pricing."))
 	file_doc.reload()
 	job.reload()
 	with _portal_service_writes():
@@ -341,6 +343,9 @@ def calculate_instant_pdf_estimate(
 			"calculation_text": "Please upload a valid PDF and try again.",
 		}
 
+	from lex.file_quarantine import check_pdf
+
+	check_pdf(filename, pdf_bytes)
 	try:
 		pages, _unused_text = extract_pdf_pages_and_text(pdf_bytes)
 	except Exception as exc:

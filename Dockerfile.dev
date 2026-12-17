@@ -6,6 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Install required system dependencies, Node.js 18, Yarn, cron, and MariaDB client
 RUN apt-get update && apt-get install -y \
     curl \
+    file \
     git \
     build-essential \
     python3-dev \

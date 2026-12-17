@@ -356,6 +356,9 @@ class LPOJob(Document):
 			row.checksum = file_row.custom_lex_checksum
 			if self.job_status != "Draft" and row.scan_status != "Clean":
 				frappe.throw(_("All Job Documents must pass security scanning before activation."), frappe.ValidationError)
+			if self.job_status != "Draft":
+				from lex.file_quarantine import verified_content
+				verified_content(frappe.get_doc("File", row.file))
 
 	def _validate_execution_snapshots(self):
 		# Funding activates the job and starts its SLA before an analyst is assigned.
@@ -403,7 +406,7 @@ class LPOJob(Document):
 			if not file_url:
 				self.set(checksum_field, None)
 				continue
-			checksum = _file_checksum_and_security_status(file_url, label, require_clean=self.job_status != "Draft")
+			checksum = _file_checksum_and_security_status(file_url, label, job=self.name, require_clean=self.job_status != "Draft")
 			old_checksum = previous.get(checksum_field) if previous else None
 			old_url = previous.get(source_field) if previous else None
 			if not previous or old_url != file_url or old_checksum != checksum:
@@ -615,10 +618,10 @@ class LPOJob(Document):
 			)
 
 
-def _file_checksum_and_security_status(file_url: str, label: str, *, require_clean: bool) -> str:
+def _file_checksum_and_security_status(file_url: str, label: str, *, job: str, require_clean: bool) -> str:
 	# A URL may have historical File rows after regeneration. Always validate the
 	# newest clean managed attachment instead of relying on an unordered get_value call.
-	filters = {"file_url": file_url}
+	filters = {"file_url": file_url, "attached_to_name": job, "attached_to_doctype": "LPO Job", "is_private": 1}
 	if require_clean and frappe.get_meta("File").has_field("custom_lex_scan_status"):
 		filters["custom_lex_scan_status"] = "Clean"
 	files = frappe.get_all(
@@ -643,7 +646,7 @@ def _file_checksum_and_security_status(file_url: str, label: str, *, require_cle
 		content = content.encode("utf-8")
 	checksum = hashlib.sha256(content).hexdigest()
 	stored_checksum = file_doc.get("custom_lex_checksum") if file_doc.meta.has_field("custom_lex_checksum") else None
-	if require_clean and stored_checksum and checksum != stored_checksum:
+	if require_clean and checksum != stored_checksum:
 		frappe.throw(_("{0} changed after its security scan.").format(label), frappe.ValidationError)
 	return checksum
 

@@ -224,6 +224,7 @@ def upload_file():
 		file = files["file"]
 		content = file.stream.read()
 		filename = file.filename
+		frappe.utils.call_hook_method("validate_file_content", filename, content)
 
 		content_type = guess_type(filename)[0]
 		if optimize and content_type and content_type.startswith("image/"):

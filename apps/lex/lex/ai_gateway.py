@@ -57,7 +57,6 @@ def set_ai_kill_switch(target_type: str, target_name: str, enabled: bool):
 	return {"status": "updated", "target": f"{target_type}:{target}", "enabled": bool(cint(enabled))}
 
 
-@frappe.whitelist()
 def invoke_ai_gateway(
 	use_case: str,
 	prompt_text: str,
@@ -81,13 +80,16 @@ def invoke_ai_gateway(
 	_assert_pre_resolution_kill_switches(provider, model, use_case)
 	provider, model, credential_name = resolve_ai_route(provider, model, use_case, credential_name)
 	_assert_kill_switches(provider, model, use_case)
+	approval = require_ai_approval(client_id, job_id, provider, use_case)
 	provider_policy = _get_policy("Provider", provider, create=True)
 	_assert_circuit_available(provider_policy)
 
-	if not settings or cint(settings.enable_pii_sanitization):
+	if approval or not settings or cint(settings.enable_pii_sanitization):
 		sanitized_prompt, dlp_meta = sanitize_text_for_ai(prompt_text)
 	else:
 		sanitized_prompt, dlp_meta = prompt_text, {"enabled": False, "reason": "Disabled in LPO AI Settings"}
+	if approval:
+		dlp_meta["approval"] = approval
 	started = now_datetime()
 	execution_values = {
 		"doctype": "LPO AI Execution",
@@ -154,6 +156,7 @@ def invoke_ai_gateway(
 			object_type="LPO AI Execution",
 			object_id=execution_doc.name,
 			new_value={
+				"approval": approval,
 				"tokens": total_tokens,
 				"cost": provider_cost,
 				"human_review_required": requires_human_review,
@@ -286,16 +289,6 @@ def _job_ai_document_inventory(job) -> list[dict]:
 		order_by="creation asc",
 	)
 	primary_url = job.get("source_document")
-	if primary_url and not any(row.file_url == primary_url for row in rows):
-		primary_rows = frappe.get_all(
-			"File",
-			filters={"file_url": primary_url},
-			fields=fields,
-			order_by="creation desc",
-			limit=1,
-		)
-		rows = [*primary_rows, *rows]
-
 	seen_urls = set()
 	inventory = []
 	for row in rows:
@@ -303,11 +296,13 @@ def _job_ai_document_inventory(job) -> list[dict]:
 			continue
 		seen_urls.add(row.file_url)
 		extension = os.path.splitext((row.file_name or row.file_url).lower())[1]
-		scan_status = row.get("custom_lex_scan_status") if has_scan_status else "Clean"
+		scan_status = row.get("custom_lex_scan_status") if has_scan_status else "Pending"
 		reason = None
-		if extension not in JOB_AI_DOCUMENT_EXTENSIONS:
+		if not row.is_private:
+			reason = _("AI requires private Job documents.")
+		elif extension not in JOB_AI_DOCUMENT_EXTENSIONS:
 			reason = _("Unsupported AI document type: {0}").format(extension or _("unknown"))
-		elif has_scan_status and scan_status != "Clean":
+		elif scan_status != "Clean":
 			reason = _("Security scan status is {0}.").format(scan_status or _("Pending"))
 		inventory.append({
 			"name": row.name,
@@ -396,6 +391,7 @@ def chat_job_ai(
 		frappe.throw(_("Job {0} not found.").format(job_id), frappe.DoesNotExistError)
 
 	job = frappe.get_doc("LPO Job", job_id)
+	_authorize_ai_subject(job.customer, job.engagement, job.name)
 	job_chat_channel = _ensure_job_ai_chat_channel(job)
 	settings = frappe.get_single("LPO AI Settings") if frappe.db.exists("DocType", "LPO AI Settings") else None
 	from lex.lex.doctype.lpo_ai_settings.lpo_ai_settings import resolve_ai_route
@@ -542,6 +538,7 @@ def review_matter_job_ai(
 		frappe.throw(_("Job {0} not found.").format(job_id), frappe.DoesNotExistError)
 
 	job = frappe.get_doc("LPO Job", job_id)
+	_authorize_ai_subject(job.customer, job.engagement, job.name)
 	matter = frappe.get_doc("LPO Matter", job.engagement)
 	settings = frappe.get_single("LPO AI Settings") if frappe.db.exists("DocType", "LPO AI Settings") else None
 	from lex.lex.doctype.lpo_ai_settings.lpo_ai_settings import resolve_ai_route
@@ -634,11 +631,37 @@ def _authorize_ai_subject(client_id, matter_id, job_id, *, use_case: str | None 
 			frappe.throw(_("Matter does not belong to the selected Client."), frappe.ValidationError)
 		client_id = matter_client
 	if job_id:
-		job_client = frappe.db.get_value("LPO Job", job_id, "customer")
+		frappe.has_permission("LPO Job", "read", doc=job_id, throw=True)
+		job_client, engagement = frappe.db.get_value("LPO Job", job_id, ["customer", "engagement"]) or (None, None)
+		if matter_id and matter_id != engagement:
+			frappe.throw(_("Job and Matter do not match."), frappe.PermissionError)
 		if not job_client or (client_id and job_client != client_id):
 			frappe.throw(_("Job does not belong to the selected Client."), frappe.ValidationError)
 		client_id = job_client
 	return client_id
+
+
+def require_ai_approval(client_id, job_id, provider, use_case):
+	"""No public, unscoped prompt endpoint. Outbound client processing requires written authority."""
+	from frappe.utils import today
+	from lex.ai_providers import _custom_gateway
+
+	if not client_id and not job_id and use_case == "Lead Email Personalization":
+		return None
+	if not job_id or not client_id or _custom_gateway(provider):
+		frappe.throw(_("An approved Job and provider route are required."), frappe.PermissionError)
+	job = frappe.get_doc("LPO Job", job_id)
+	if (job.customer != client_id or not cint(job.ai_processing_allowed)
+		or cint(job.get("research_client_prohibits_ai")) or cint(job.get("service_sop_client_prohibits_ai"))
+		or (job.work_intake and frappe.db.get_value("Lexocrates Work Intake", job.work_intake, "no_ai_tools"))):
+		frappe.throw(_("Client restrictions do not permit AI for this Job."), frappe.PermissionError)
+	approval = frappe.db.get_value("Lex AI Approval", {
+		"client": client_id, "job": job_id, "provider": provider, "use_case": use_case,
+		"revoked": 0, "no_training": 1, "approved_on": ["<=", today()], "valid_until": [">=", today()],
+	}, ["name", "use_case", "provider", "verified_by"], as_dict=True)
+	if not approval or not approval.verified_by or approval.use_case != use_case or approval.provider != provider:
+		frappe.throw(_("Obtain a current written AI approval for this Job, provider and use."), frappe.PermissionError)
+	return approval.name
 
 
 def _get_policy(scope_type: str, target_name: str, *, create: bool):
@@ -721,6 +744,10 @@ def _call_provider_with_retries(*, provider, model, use_case, prompt, correlatio
 		credential = _find_named_credential(settings, credential_name)
 		if credential:
 			provider_settings = _credential_request_settings(settings, row=credential)
+	if use_case != "Lead Email Personalization":
+		from lex.ai_providers import _base_url
+		if _base_url(provider, provider_settings) != _base_url(provider):
+			frappe.throw(_("Custom provider endpoints are not approved for client work."), frappe.PermissionError)
 	return call_provider_with_retries(
 		provider=provider,
 		model=model,

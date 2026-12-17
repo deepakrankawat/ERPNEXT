@@ -20,6 +20,9 @@ class TestAIMultiCredentials(FrappeTestCase):
 		if not frappe.db.exists("DocType", "LPO AI Provider Credential"):
 			self.skipTest("LPO AI Provider Credential has not been migrated")
 
+		# Keep equally ranked credentials created by other test cases out of routing.
+		frappe.db.savepoint("ai_route_case")
+		self.addCleanup(frappe.db.rollback, save_point="ai_route_case")
 		self.suffix = frappe.generate_hash(length=8).lower()
 		self.primary_name = f"OpenAI Primary Test {self.suffix}"
 		self.secondary_name = f"OpenAI Secondary Test {self.suffix}"
