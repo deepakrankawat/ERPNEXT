@@ -18,6 +18,7 @@ Use the bench CLI inside the appropriate container. For example, replace SITE wi
 | Setting | Effect |
 | --- | --- |
 | System Settings → Enable Two Factor Auth, or site key `lex_require_staff_mfa` | Requires a second factor for all System Users including Administrator. Applies even when a trusted IP would skip the standard role rule. |
+| Site key `lex_staff_mfa_pilot_users` | Optional list of staff accounts to enroll and test before requiring MFA for all staff. |
 | Site key `lex_require_client_mfa` | Requires a second factor for every linked client portal member. |
 | Customer → Require MFA for all portal members, or portal member → MFA Required | Enables narrower enforcement. Existing Frappe role requirements still apply. |
 | Site key `lex_require_clearance` | Checks current Lex Staff Clearance for every staff account including administrators. |

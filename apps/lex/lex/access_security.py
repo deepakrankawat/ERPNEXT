@@ -22,7 +22,12 @@ def mandatory_two_factor(user):
 	if not user or user == "Guest":
 		return False
 	if _staff(user):
-		return bool(cint(frappe.get_system_settings("enable_two_factor_auth")) or cint(frappe.conf.lex_require_staff_mfa))
+		pilot_users = frappe.conf.lex_staff_mfa_pilot_users or []
+		return bool(
+			cint(frappe.get_system_settings("enable_two_factor_auth"))
+			or cint(frappe.conf.lex_require_staff_mfa)
+			or (isinstance(pilot_users, list) and user in pilot_users)
+		)
 	member = get_portal_user(user, require_active=False)
 	return bool(member and (
 		cint(frappe.conf.lex_require_client_mfa) or cint(member.mfa_required)
