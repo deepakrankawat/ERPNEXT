@@ -1,4 +1,5 @@
 import hashlib
+import ssl
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -76,6 +77,53 @@ class TestSecurity(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()
 		self.assertEqual(len(security.overview()["controls"]), len(security.CONTROLS))
+
+	def test_staff_clearance_and_company_device_accept_then_revoke(self):
+		staff = frappe.get_doc(
+			doctype="User", email=f"device-test-{frappe.generate_hash(length=10)}@example.invalid",
+			first_name="Device test", user_type="System User", enabled=1, send_welcome_email=0,
+			roles=[{"role": "LPO_Analyst"}],
+		).insert(ignore_permissions=True).name
+		expiry = frappe.utils.add_days(today(), 7)
+		clearance = frappe.get_doc(
+			doctype="Lex Staff Clearance", staff_user=staff, status="Cleared",
+			screening_ref="Synthetic HR screening", undertaking_ref="Synthetic NDA",
+			training_ref="Synthetic training", screened_on=today(), signed_on=today(),
+			trained_on=today(), valid_until=expiry,
+		).insert()
+		# This fixture represents a certificate already authenticated by the trusted proxy.
+		# It tests ERPNext's fingerprint and account binding, not the proxy's PKI.
+		certificate = b"Synthetic verified device certificate"
+		pem = ssl.DER_cert_to_PEM_cert(certificate)
+		fingerprint = hashlib.sha256(certificate).hexdigest()
+		device = frappe.get_doc(
+			doctype="Lex Approved Device", asset_id="test-" + frappe.generate_hash(length=12),
+			staff_user=staff, fingerprint=fingerprint, valid_until=expiry,
+		).insert()
+		key = frappe.generate_hash(length=40)
+		headers = {"X-Lex-Device-Key": key, "X-Lex-Device-Cert": pem}
+		with (
+			patch.dict(frappe.conf, lex_require_staff_mfa=1, lex_require_clearance=1, lex_require_device=1, lex_device_proxy_key=key),
+			patch("frappe.get_request_header", side_effect=lambda name: headers.get(name)),
+		):
+			access_security._check_access(staff, staff)
+			headers["X-Lex-Device-Key"] = "untrusted"
+			with self.assertRaises(frappe.PermissionError):
+				access_security._check_access(staff, staff)
+			headers["X-Lex-Device-Key"] = key
+			with self.assertRaises(frappe.PermissionError):
+				access_security._check_device("Administrator")
+			with patch("lex.access_security.today", return_value=frappe.utils.add_days(expiry, 1)):
+				with self.assertRaises(frappe.PermissionError):
+					access_security._check_access(staff, staff)
+			device.revoked = 1
+			device.save()
+			with self.assertRaises(frappe.PermissionError):
+				access_security._check_access(staff, staff)
+			clearance.status = "Revoked"
+			clearance.save()
+			with self.assertRaises(frappe.PermissionError):
+				access_security._check_access(staff, staff)
 
 	def test_security_incident_alert_and_closure(self):
 		now = frappe.utils.now_datetime()

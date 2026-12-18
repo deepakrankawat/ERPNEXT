@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, now_datetime
+from frappe.utils.file_manager import save_file
+from werkzeug.exceptions import Forbidden
 
 from lex import persona_workspaces, portal_management, lexocrates_chat_sync
 from lex.lex.doctype.lexocrates_chat_channel.lexocrates_chat_channel import (
@@ -14,6 +18,8 @@ from lex.lex.doctype.lexocrates_chat_channel.lexocrates_chat_channel import (
 	get_or_create_direct_channel,
 )
 from lex.lex.doctype.lexocrates_chat_message.lexocrates_chat_message import (
+	create_system_message,
+	get_thread,
 	send_message,
 	sync_messages,
 )
@@ -37,6 +43,34 @@ class TestChatArchitectureScenarios(FrappeTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.flags.in_test = self.previous_in_test
+
+	def test_internal_message_and_attachment_permissions_match_list_visibility(self):
+		from lex.pdf_watermark import _resolve_downloadable_file, secure_archive
+
+		client = _make_client("Internal message test client")
+		user = _make_user("internal-visibility-test")
+		_make_portal_membership(user.name, client, scope="All Client Matters")
+		matter = _make_matter(client, "Internal visibility test matter")
+		channel = lexocrates_chat_sync.ensure_matter_chat_channel(matter.name, extra_members=[user.name])
+		internal = create_system_message(channel, "Synthetic internal-only message", internal_only=1)["name"]
+		public = send_message(channel=channel, message_text="Synthetic shared message")["name"]
+		reply = send_message(channel=channel, message_text="Synthetic internal reply", thread_reference=internal)
+		self.assertTrue(reply["internal_only"])
+		with patch("lex.file_quarantine._run_malware_scan", return_value=("Clean", "ClamAV", "")):
+			attachment = save_file("internal-test.txt", b"Only synthetic test content", "Lexocrates Chat Message", internal, is_private=1)
+		frappe.set_user(user.name)
+		self.assertTrue(frappe.has_permission("Lexocrates Chat Message", "read", doc=public))
+		self.assertFalse(frappe.has_permission("Lexocrates Chat Message", "read", doc=internal))
+		self.assertFalse(frappe.has_permission("Lexocrates Chat Message", "read", doc=reply["name"]))
+		self.assertFalse(frappe.get_list("Lexocrates Chat Message", filters={"name": internal}))
+		with self.assertRaises(frappe.PermissionError):
+			get_thread(internal)
+		with self.assertRaises(frappe.PermissionError):
+			send_message(channel=channel, message_text="Synthetic denied reply", thread_reference=internal)
+		with self.assertRaises(Forbidden):
+			_resolve_downloadable_file(file_id=attachment.name)
+		with self.assertRaises(Forbidden):
+			secure_archive([attachment.name])
 
 	def test_1_idempotent_chat_room_provisioning(self):
 		"""1. Test Idempotent Chat Room Provisioning."""

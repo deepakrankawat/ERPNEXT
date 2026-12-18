@@ -68,6 +68,8 @@ class LexocratesChatMessage(Document):
 			frappe.throw(_("Messages cannot be added to an archived channel."), frappe.ValidationError)
 		if self.is_new() and not (is_automation or is_import) and not can_post_to_channel(channel):
 			frappe.throw(_("You cannot post messages in this channel."), frappe.PermissionError)
+		if self.internal_only and is_client_only_user() and not (is_automation or is_import):
+			frappe.throw(_("Internal-only messages are reserved for the Lexocrates team."), frappe.PermissionError)
 
 		self.message_text = sanitize_html(
 			self.message_text or "",
@@ -100,7 +102,7 @@ class LexocratesChatMessage(Document):
 		parent = frappe.db.get_value(
 			"Lexocrates Chat Message",
 			self.thread_reference,
-			["channel", "thread_reference"],
+			["channel", "thread_reference", "internal_only"],
 			as_dict=True,
 		)
 		if not parent:
@@ -110,6 +112,14 @@ class LexocratesChatMessage(Document):
 				_("Replies must remain in the same channel as the parent message."),
 				frappe.ValidationError,
 			)
+		root_internal = parent.thread_reference and frappe.db.get_value(
+			"Lexocrates Chat Message", parent.thread_reference, "internal_only"
+		)
+		if parent.internal_only or root_internal:
+			if is_client_only_user() and not getattr(frappe.flags, "lexocrates_chat_automation", False):
+				frappe.throw(_("You cannot reply to an internal-only message."), frappe.PermissionError)
+			# Replies to internal messages must retain their visibility restriction.
+			self.internal_only = 1
 		# Keep conversations one level deep and make every reply point at the root.
 		if parent.thread_reference:
 			self.thread_reference = parent.thread_reference
@@ -515,6 +525,8 @@ def has_permission(doc, ptype="read", user=None, debug=False):
 		return False
 	if not doc.channel:
 		return False
+	if doc.internal_only and is_client_only_user(user):
+		return False
 	channel = frappe.get_doc("Lexocrates Chat Channel", doc.channel)
 	if ptype == "create":
 		return can_post_to_channel(channel, user=user)
@@ -918,6 +930,7 @@ def get_thread(
 	limit: int = 100,
 ) -> dict:
 	message = frappe.get_doc("Lexocrates Chat Message", message_name)
+	message.check_permission("read")
 	frappe.has_permission("Lexocrates Chat Channel", "read", doc=message.channel, throw=True)
 	root_name = message.thread_reference or message.name
 	root = frappe.get_doc("Lexocrates Chat Message", root_name)
