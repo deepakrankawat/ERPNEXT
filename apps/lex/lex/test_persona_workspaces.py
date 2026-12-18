@@ -18,7 +18,9 @@ class TestPersonaWorkspaces(FrappeTestCase):
 		frappe.set_user("Administrator")
 
 	def test_workspace_definitions_have_valid_roles_cards_and_shortcuts(self):
-		self.assertEqual(len(persona_workspaces.WORKSPACES), 12)
+		self.assertEqual(len(persona_workspaces.WORKSPACES), 13)
+		security = frappe.get_doc("Workspace", "Security & Compliance Workspace")
+		self.assertEqual({row.role for row in security.roles}, {"System Manager", "Lexocrates Compliance Officer"})
 		for spec in persona_workspaces.WORKSPACES:
 			workspace = frappe.get_doc("Workspace", spec.name)
 			self.assertTrue(workspace.public, spec.name)
@@ -97,7 +99,7 @@ class TestPersonaWorkspaces(FrappeTestCase):
 			}
 			self.assertEqual(visible, expected, persona)
 
-	def test_administrative_roles_receive_all_custom_workspaces(self):
+	def test_administrative_roles_receive_workspaces_with_security_exception(self):
 		custom_names = {spec.name for spec in persona_workspaces.WORKSPACES}
 		for admin_role in persona_workspaces.ADMIN_WORKSPACE_ROLES:
 			base_roles = persona_workspaces.PERSONA_BASE_ROLES.get(admin_role, ())
@@ -108,7 +110,10 @@ class TestPersonaWorkspaces(FrappeTestCase):
 				for page in get_workspace_sidebar_items()["pages"]
 				if page.name in custom_names
 			}
-			self.assertEqual(visible, custom_names, admin_role)
+			expected = set(custom_names)
+			if admin_role != "System Manager":
+				expected.discard("Security & Compliance Workspace")
+			self.assertEqual(visible, expected, admin_role)
 
 	def test_unassigned_desk_user_receives_no_custom_workspace(self):
 		custom_names = {spec.name for spec in persona_workspaces.WORKSPACES}

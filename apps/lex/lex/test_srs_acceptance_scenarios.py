@@ -43,9 +43,14 @@ class TestSRSAcceptanceScenarios(FrappeTestCase):
 		client_id = activated["client"]
 		self.assertTrue(activated["portal_user"])
 
-		# Step 5: Matter context and Draft Job exist before SLA/documents/payment;
+		# Step 5: Master SLA acceptance is required for a new intake. Matter
+		# context and Draft Job exist before its individual SLA/documents/payment;
 		# operational Job work remains blocked until funding succeeds.
 		frappe.set_user(email)
+		from lex.lex.doctype.master_service_level_agreement import master_service_level_agreement as sla
+
+		master = sla.get_or_create_pending_master_sla(client_id)
+		sla.accept(master.name, "Scenario A Admin", "Managing Partner", **dict.fromkeys(sla.ACK_FIELDS, 1))
 		result = work_intake.create_work_intake(
 			intake_title="Scenario A Acquisition Matter",
 			service_type="Due Diligence",
