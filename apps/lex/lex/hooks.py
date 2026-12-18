@@ -391,7 +391,10 @@ override_whitelisted_methods = {
 # Request Events
 # ----------------
 before_request = ["lex.pdf_watermark.install_private_pdf_download_guard"]
-after_request = ["lex.pdf_watermark.watermark_system_user_pdf_response"]
+after_request = [
+	"lex.mfa_enrollment.prevent_enrollment_response_caching",
+	"lex.pdf_watermark.watermark_system_user_pdf_response",
+]
 
 # Job Events
 # ----------

@@ -7,6 +7,9 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 
 	page.set_primary_action(__("Report incident"), () => frappe.new_doc("Lex Security Incident"), "add");
 	page.set_secondary_action(__("Refresh"), refresh, "refresh");
+	if (frappe.session.user === "Administrator" || frappe.user.has_role("System Manager")) {
+		page.add_inner_button(__("Setup MFA"), () => setup_authenticator());
+	}
 	page.add_menu_item(__("Verify audit history"), async () => {
 		const result = await frappe.xcall("lex.audit_worm_chain.verify_audit_trail_integrity");
 		frappe.msgprint({
@@ -20,6 +23,107 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 		"Approved devices": "Lex Approved Device", "Incident register": "Lex Security Incident",
 		"Audit history": "Lexocrates Portal Audit Event", "All controls": "Lex Security Control",
 	};
+	function setup_authenticator() {
+		let closed = false;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Setup MFA"),
+			fields: [{
+				fieldname: "user", label: __("User"), fieldtype: "Link", options: "User", reqd: 1,
+				get_query: () => ({
+					filters: {
+						enabled: 1,
+						user_type: ["in", ["Website User", "System User"]],
+						name: ["not in", ["Guest", "Administrator", frappe.session.user]],
+					},
+				}),
+			}],
+			primary_action_label: __("Generate QR code"),
+			primary_action: async ({user}) => {
+				const button = dialog.get_primary_btn().prop("disabled", true);
+				try {
+					const setup = await frappe.xcall("lex.mfa_enrollment.begin", {user});
+					if (closed) {
+						await cancel_enrollment(user, setup.enrollment_token);
+						return;
+					}
+					dialog.hide();
+					show_enrollment(user, setup);
+				} finally {
+					button.prop("disabled", false);
+				}
+			},
+		});
+		dialog.onhide = () => { closed = true; };
+		dialog.show();
+	}
+
+	function cancel_enrollment(user, enrollment_token) {
+		return frappe.xcall("lex.mfa_enrollment.cancel", {user, enrollment_token}).catch(() => {});
+	}
+
+	function show_enrollment(user, setup) {
+		let completed = false;
+		let expired = false;
+		let timer;
+		const enrollment_token = setup.enrollment_token;
+		const ends_at = Date.now() + setup.expires_in * 1000;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Enroll authenticator"),
+			fields: [
+				{fieldname: "qr", fieldtype: "HTML"},
+				{fieldname: "otp_token", label: __("6-digit authenticator code"), fieldtype: "Data", reqd: 1},
+			],
+			primary_action_label: __("Verify and activate MFA"),
+			primary_action: async ({otp_token}) => {
+				if (expired) return;
+				const button = dialog.get_primary_btn().prop("disabled", true);
+				try {
+					const result = await frappe.xcall("lex.mfa_enrollment.verify", {
+						user, enrollment_token, otp_token: otp_token.trim(),
+					});
+					if (result.verified) {
+						completed = true;
+						dialog.hide();
+						frappe.show_alert({message: __("Authenticator enrolled. MFA is now required."), indicator: "green"});
+					}
+				} finally {
+					dialog.set_value("otp_token", "");
+					button.prop("disabled", expired || completed);
+				}
+			},
+		});
+		const area = dialog.fields_dict.qr.$wrapper;
+		$("<p>").append($("<strong>").text(user)).appendTo(area);
+		$("<p>").text(__("With the user present, scan this QR code in their authenticator app. Enter a code from that app to finish. No email is sent. Keep the QR code private.")).appendTo(area);
+		const qr = $("<img>", {alt: __("Private authenticator QR code"), width: 240, height: 240})
+			.attr("src", "data:image/png;base64," + setup.qr_png)
+			.css({display: "block", margin: "12px auto"}).appendTo(area);
+		setup.qr_png = null;
+		const countdown = $("<p>", {class: "text-muted text-center", "aria-live": "polite"}).appendTo(area);
+		dialog.fields_dict.otp_token.$input.attr({inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6});
+		function update_countdown() {
+			const seconds = Math.max(0, Math.ceil((ends_at - Date.now()) / 1000));
+			countdown.text(seconds ? __("QR expires in {0} seconds", [seconds]) : __("QR expired. Close this window and start again."));
+			if (!seconds) {
+				expired = true;
+				qr.removeAttr("src").remove();
+				dialog.set_value("otp_token", "");
+				dialog.get_primary_btn().prop("disabled", true);
+				clearInterval(timer);
+				cancel_enrollment(user, enrollment_token);
+			}
+		}
+		dialog.onhide = () => {
+			clearInterval(timer);
+			qr.removeAttr("src").remove();
+			dialog.set_value("otp_token", "");
+			if (!completed && !expired) cancel_enrollment(user, enrollment_token);
+		};
+		dialog.show();
+		update_countdown();
+		timer = setInterval(update_countdown, 1000);
+	}
+
 	function render() {
 		const open = data.controls.filter(row => row.status !== "Verified");
 		const urgent = data.incidents.filter(row => row.overdue).length;

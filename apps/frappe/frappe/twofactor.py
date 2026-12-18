@@ -1,5 +1,6 @@
 # Copyright (c) 2017, Frappe Technologies Pvt. Ltd. and Contributors
 # License: MIT. See LICENSE
+import hmac
 import os
 from base64 import b32encode, b64encode
 from io import BytesIO
@@ -17,7 +18,12 @@ from frappe.utils.password import decrypt, encrypt
 PARENT_FOR_DEFAULTS = "__2fa"
 
 
-def get_default(key):
+def get_default(key, *, for_update=False):
+	if for_update:
+		return frappe.db.get_value(
+			"DefaultValue", {"parent": PARENT_FOR_DEFAULTS, "defkey": key},
+			"defvalue", for_update=True,
+		)
 	return frappe.db.get_default(key, parent=PARENT_FOR_DEFAULTS)
 
 
@@ -43,6 +49,9 @@ def toggle_two_factor_auth(state, roles=None):
 
 def two_factor_is_enabled(user=None):
 	"""Returns True if 2FA is enabled."""
+	username = user if isinstance(user, str) else getattr(user, "name", None)
+	if username and cint(get_default(username + "_otp_app_only")):
+		return True
 	# Site applications may strengthen, never weaken, the framework policy.
 	if user and any(frappe.get_attr(hook)(user) for hook in frappe.get_hooks("mandatory_two_factor")):
 		return True
@@ -100,7 +109,7 @@ def authenticate_for_2factor(user):
 def cache_2fa_data(user, token, otp_secret, tmp_id):
 	"""Cache and set expiry for data."""
 	pwd = frappe.form_dict.get("pwd")
-	verification_method = get_verification_method()
+	verification_method = get_verification_method(user)
 
 	# set increased expiry time for SMS and Email
 	if verification_method in ["SMS", "Email"]:
@@ -135,7 +144,9 @@ def two_factor_is_enabled_for_(user):
 
 def get_otpsecret_for_(user):
 	"""Set OTP Secret for user even if not set."""
-	if otp_secret := get_default(user + "_otpsecret"):
+	# Serialize native sign-in and assisted authenticator enrollment.
+	frappe.db.get_value("User", user, "name", for_update=True)
+	if otp_secret := get_default(user + "_otpsecret", for_update=True):
 		return decrypt(otp_secret, key=f"{user}.otpsecret")
 
 	otp_secret = b32encode(os.urandom(10)).decode("utf-8")
@@ -145,7 +156,9 @@ def get_otpsecret_for_(user):
 	return otp_secret
 
 
-def get_verification_method():
+def get_verification_method(user=None):
+	if user and cint(get_default(user + "_otp_app_only")):
+		return "OTP App"
 	return frappe.db.get_single_value("System Settings", "two_factor_method") or "OTP App"
 
 
@@ -169,6 +182,10 @@ def confirm_otp_token(login_manager, otp=None, tmp_id=None):
 	tracker = get_login_attempt_tracker(login_manager.user)
 
 	otp_secret = decrypt(frappe.safe_decode(otp_secret))
+	frappe.db.get_value("User", login_manager.user, "name", for_update=True)
+	active_secret = get_default(login_manager.user + "_otpsecret", for_update=True)
+	if not active_secret or not hmac.compare_digest(otp_secret, decrypt(active_secret)):
+		frappe.throw(_("The authenticator changed. Begin sign-in again."), frappe.AuthenticationError)
 	hotp = pyotp.HOTP(otp_secret)
 	if hotp_token:
 		if hotp.verify(otp, int(hotp_token)):
@@ -183,7 +200,7 @@ def confirm_otp_token(login_manager, otp=None, tmp_id=None):
 	if totp.verify(otp):
 		_complete_challenge(login_manager, tmp_id)
 		# show qr code only once
-		if not get_default(login_manager.user + "_otplogin"):
+		if not get_default(login_manager.user + "_otplogin", for_update=True):
 			set_default(login_manager.user + "_otplogin", 1)
 			delete_qrimage(login_manager.user)
 		tracker.add_success_attempt()
@@ -203,13 +220,15 @@ def _complete_challenge(login_manager, tmp_id):
 
 def get_verification_obj(user, token, otp_secret):
 	otp_issuer = frappe.db.get_single_value("System Settings", "otp_issuer_name")
-	verification_method = get_verification_method()
+	verification_method = get_verification_method(user)
 	verification_obj = None
 	if verification_method == "SMS":
 		verification_obj = process_2fa_for_sms(user, token, otp_secret)
 	elif verification_method == "OTP App":
 		# check if this if the first time that the user is trying to login. If so, send an email
 		if not get_default(user + "_otplogin"):
+			if cint(get_default(user + "_otp_app_only")):
+				frappe.throw(_("Ask your security administrator to enroll your authenticator."), frappe.AuthenticationError)
 			verification_obj = process_2fa_for_email(user, token, otp_secret, otp_issuer, method="OTP App")
 		else:
 			verification_obj = process_2fa_for_otp_app(user, otp_secret, otp_issuer)
@@ -458,8 +477,12 @@ def reset_otp_secret(user: str):
 	otp_issuer = settings.otp_issuer_name or "Frappe Framework"
 	user_email = frappe.get_cached_value("User", user, "email")
 
+	frappe.db.get_value("User", user, "name", for_update=True)
 	clear_default(user + "_otplogin")
 	clear_default(user + "_otpsecret")
+	if cint(get_default(user + "_otp_app_only", for_update=True)):
+		frappe.msgprint(_("Authenticator reset. Re-enroll the user through Security & Compliance."))
+		return
 
 	email_args = {
 		"recipients": user_email,

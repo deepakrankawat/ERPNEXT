@@ -8,6 +8,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.twofactor import cache_2fa_data, confirm_otp_token, get_cached_user_pass, should_run_2fa
 from frappe.utils import today
 from frappe.utils.file_manager import save_file
+from frappe.utils.password import encrypt
 from werkzeug.exceptions import Forbidden
 
 from lex import access_security, audit_worm_chain, file_quarantine, security
@@ -39,7 +40,9 @@ class TestSecurity(FrappeTestCase):
 				access_security.validate_sign_in(manager)
 			with self.assertRaises(frappe.AuthenticationError):
 				confirm_otp_token(SimpleNamespace(user="Guest"), token, key)
-			with patch("frappe.twofactor.get_default", return_value=True):
+			with patch("frappe.twofactor.get_default", side_effect=lambda key, **kw: (
+				encrypt(secret) if key.endswith("_otpsecret") else 1
+			)):
 				self.assertTrue(confirm_otp_token(manager, token, key))
 			access_security.validate_sign_in(manager)
 			with self.assertRaises(frappe.AuthenticationError):
