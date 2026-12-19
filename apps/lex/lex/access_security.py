@@ -68,7 +68,10 @@ def _check_access(user, verified_user):
 			"staff_user": user, "status": "Cleared", "valid_until": [">=", today()],
 		}):
 			frappe.throw(_("Staff clearance has not been verified or has expired."), frappe.PermissionError)
-		if cint(frappe.conf.lex_require_device):
+		device_pilot_users = frappe.conf.lex_staff_device_pilot_users or []
+		if cint(frappe.conf.lex_require_device) or (
+			isinstance(device_pilot_users, list) and user in device_pilot_users
+		):
 			_check_device(user)
 	else:
 		member = get_portal_user(user, require_active=False)

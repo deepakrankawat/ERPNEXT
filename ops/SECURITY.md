@@ -23,6 +23,7 @@ Use the bench CLI inside the appropriate container. For example, replace SITE wi
 | Customer → Require MFA for all portal members, or portal member → MFA Required | Enables narrower enforcement. Existing Frappe role requirements still apply. |
 | Site key `lex_require_clearance` | Checks current Lex Staff Clearance for every staff account including administrators. |
 | Site key `lex_require_device` | Checks a registered, unexpired company certificate on every staff request. Requires a correctly configured trusted proxy. |
+| Site key `lex_staff_device_pilot_users` | Optional list of staff accounts subject to the same certificate checks before enabling the global staff policy. |
 
 Configure the OTP App method and the issuer in System Settings. Verify actual enrollment delivery to the Administrator email and each account type before rollout. The initial challenge and reauthentication require working Redis and the site encryption key. Example activation commands follow.
 

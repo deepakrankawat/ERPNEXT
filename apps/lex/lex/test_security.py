@@ -78,6 +78,18 @@ class TestSecurity(FrappeTestCase):
 			doc.save()
 		self.assertEqual(len(security.overview()["controls"]), len(security.CONTROLS))
 
+	def test_device_pilot_is_scoped_to_selected_staff(self):
+		with (
+			patch.dict(frappe.conf, lex_require_device=0, lex_staff_device_pilot_users=["Administrator"]),
+			patch("lex.access_security._check_device") as check_device,
+			patch("lex.access_security._staff", return_value=True),
+			patch("lex.access_security.should_run_2fa", return_value=False),
+		):
+			access_security._check_access("another-staff@example.invalid", None)
+			check_device.assert_not_called()
+			access_security._check_access("Administrator", None)
+			check_device.assert_called_once_with("Administrator")
+
 	def test_staff_clearance_and_company_device_accept_then_revoke(self):
 		staff = frappe.get_doc(
 			doctype="User", email=f"device-test-{frappe.generate_hash(length=10)}@example.invalid",
