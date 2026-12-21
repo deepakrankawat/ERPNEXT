@@ -1,4 +1,4 @@
-"""In-person provisioning of an authenticator for an un-enrolled account."""
+"""In-person authenticator provisioning and rotation by a verified manager."""
 
 import base64
 import hashlib
@@ -57,7 +57,17 @@ def _eligible_user(user):
 
 def _require_unenrolled(user):
 	if cint(get_default(user + "_otplogin", for_update=True)):
-		frappe.throw(_("This user already has an authenticator. Existing enrollment cannot be replaced here."))
+		frappe.throw(_("This user already has an authenticator. Use Change MFA to replace it."))
+
+
+def _rotation_state(user):
+	"""Snapshot the existing enrollment under the caller's User row lock."""
+	secret = get_default(user + "_otpsecret", for_update=True)
+	return {
+		"enrolled": bool(cint(get_default(user + "_otplogin", for_update=True))),
+		"secret_digest": hashlib.sha256(frappe.safe_encode(secret or "")).hexdigest(),
+		"app_only": bool(cint(get_default(user + "_otp_app_only", for_update=True))),
+	}
 
 
 def _cache_key(user):
@@ -98,19 +108,35 @@ def _audit(user, member, action, **details):
 @rate_limit(limit=20, seconds=300, methods=["POST"])
 def begin(user: str):
 	"""Show a single-use QR to the authenticated manager during in-person setup."""
+	return _begin(user, rotate=False)
+
+
+@frappe.whitelist(methods=["POST"])
+@rate_limit(limit=20, seconds=300, methods=["POST"])
+def begin_rotation(user: str):
+	"""Prepare a new authenticator without invalidating the current one."""
+	return _begin(user, rotate=True)
+
+
+def _begin(user, *, rotate):
 	binding = _operator_binding()
 	row, member = _eligible_user(user)
-	_require_unenrolled(user)
+	previous = _rotation_state(user) if rotate else None
+	if rotate:
+		if not previous["enrolled"]:
+			frappe.throw(_("This user does not have an active authenticator. Use Setup MFA."))
+	else:
+		_require_unenrolled(user)
 	secret = pyotp.random_base32()
 	token = secrets.token_urlsafe(32)
-	record = {"binding": binding, "token": token, "secret": secret, "attempts": 0}
+	record = {"binding": binding, "token": token, "secret": secret, "attempts": 0, "rotation": previous}
 	qr = _render_qr(user, secret)
 	key = _cache_key(user)
 	current = frappe.cache.get(key)
 	if current and json.loads(decrypt(frappe.safe_decode(current))).get("binding") != binding:
 		frappe.throw(_("Another administrator session is already enrolling this user. Wait for that QR code to expire."))
 	frappe.cache.setex(key, ENROLLMENT_SECONDS, encrypt(json.dumps(record)))
-	_audit(user, member, "Authenticator enrollment started", user_type=row.user_type)
+	_audit(user, member, "Authenticator rotation started" if rotate else "Authenticator enrollment started", user_type=row.user_type)
 	return {"enrollment_token": token, "qr_png": qr, "expires_in": ENROLLMENT_SECONDS}
 
 
@@ -120,9 +146,15 @@ def verify(user: str, enrollment_token: str, otp_token: str):
 	"""Activate only after the new authenticator proves possession of its secret."""
 	binding = _operator_binding()
 	row, member = _eligible_user(user)
-	_require_unenrolled(user)
 	key = _cache_key(user)
 	record = _pending(key, binding, enrollment_token)
+	rotation = record.get("rotation")
+	if rotation:
+		if not rotation["enrolled"] or rotation != _rotation_state(user):
+			frappe.cache.delete(key)
+			frappe.throw(_("The current authenticator changed. Start a new MFA change."), frappe.AuthenticationError)
+	else:
+		_require_unenrolled(user)
 	valid = (
 		isinstance(otp_token, str)
 		and re.fullmatch(r"[0-9]{6}", otp_token)
@@ -146,7 +178,7 @@ def verify(user: str, enrollment_token: str, otp_token: str):
 	set_default(user + "_otp_app_only", 1)
 	if member:
 		frappe.db.set_value("Lexocrates Portal User", member.name, {"mfa_required": 1, "mfa_enabled": 1})
-	_audit(user, member, "Authenticator enrollment verified", user_type=row.user_type)
+	_audit(user, member, "Authenticator rotation verified" if rotation else "Authenticator enrollment verified", user_type=row.user_type)
 	frappe.db.after_commit.add(lambda: _revoke_previous_sessions(user))
 	return {"verified": True}
 

@@ -8,7 +8,8 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 	page.set_primary_action(__("Report incident"), () => frappe.new_doc("Lex Security Incident"), "add");
 	page.set_secondary_action(__("Refresh"), refresh, "refresh");
 	if (frappe.session.user === "Administrator" || frappe.user.has_role("System Manager")) {
-		page.add_inner_button(__("Setup MFA"), () => setup_authenticator());
+		page.add_inner_button(__("Setup MFA"), () => setup_authenticator(false));
+		page.add_inner_button(__("Change MFA"), () => setup_authenticator(true));
 	}
 	page.add_menu_item(__("Verify audit history"), async () => {
 		const result = await frappe.xcall("lex.audit_worm_chain.verify_audit_trail_integrity");
@@ -23,10 +24,10 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 		"Approved devices": "Lex Approved Device", "Incident register": "Lex Security Incident",
 		"Audit history": "Lexocrates Portal Audit Event", "All controls": "Lex Security Control",
 	};
-	function setup_authenticator() {
+	function setup_authenticator(rotate) {
 		let closed = false;
 		const dialog = new frappe.ui.Dialog({
-			title: __("Setup MFA"),
+			title: rotate ? __("Change MFA") : __("Setup MFA"),
 			fields: [{
 				fieldname: "user", label: __("User"), fieldtype: "Link", options: "User", reqd: 1,
 				get_query: () => ({
@@ -41,13 +42,14 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 			primary_action: async ({user}) => {
 				const button = dialog.get_primary_btn().prop("disabled", true);
 				try {
-					const setup = await frappe.xcall("lex.mfa_enrollment.begin", {user});
+					const method = rotate ? "lex.mfa_enrollment.begin_rotation" : "lex.mfa_enrollment.begin";
+					const setup = await frappe.xcall(method, {user});
 					if (closed) {
 						await cancel_enrollment(user, setup.enrollment_token);
 						return;
 					}
 					dialog.hide();
-					show_enrollment(user, setup);
+					show_enrollment(user, setup, rotate);
 				} finally {
 					button.prop("disabled", false);
 				}
@@ -61,19 +63,19 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 		return frappe.xcall("lex.mfa_enrollment.cancel", {user, enrollment_token}).catch(() => {});
 	}
 
-	function show_enrollment(user, setup) {
+	function show_enrollment(user, setup, rotate) {
 		let completed = false;
 		let expired = false;
 		let timer;
 		const enrollment_token = setup.enrollment_token;
 		const ends_at = Date.now() + setup.expires_in * 1000;
 		const dialog = new frappe.ui.Dialog({
-			title: __("Enroll authenticator"),
+			title: rotate ? __("Change authenticator") : __("Enroll authenticator"),
 			fields: [
 				{fieldname: "qr", fieldtype: "HTML"},
 				{fieldname: "otp_token", label: __("6-digit authenticator code"), fieldtype: "Data", reqd: 1},
 			],
-			primary_action_label: __("Verify and activate MFA"),
+			primary_action_label: rotate ? __("Verify and replace MFA") : __("Verify and activate MFA"),
 			primary_action: async ({otp_token}) => {
 				if (expired) return;
 				const button = dialog.get_primary_btn().prop("disabled", true);
@@ -84,7 +86,7 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 					if (result.verified) {
 						completed = true;
 						dialog.hide();
-						frappe.show_alert({message: __("Authenticator enrolled. MFA is now required."), indicator: "green"});
+						frappe.show_alert({message: rotate ? __("Authenticator changed. The previous authenticator is no longer valid.") : __("Authenticator enrolled. MFA is now required."), indicator: "green"});
 					}
 				} finally {
 					dialog.set_value("otp_token", "");
@@ -95,6 +97,9 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 		const area = dialog.fields_dict.qr.$wrapper;
 		$("<p>").append($("<strong>").text(user)).appendTo(area);
 		$("<p>").text(__("With the user present, scan this QR code in their authenticator app. Enter a code from that app to finish. No email is sent. Keep the QR code private.")).appendTo(area);
+		if (rotate) {
+			$("<p>").text(__("The current authenticator remains active until the new code is verified. Successful replacement revokes the user's earlier sessions.")).appendTo(area);
+		}
 		const qr = $("<img>", {alt: __("Private authenticator QR code"), width: 240, height: 240})
 			.attr("src", "data:image/png;base64," + setup.qr_png)
 			.css({display: "block", margin: "12px auto"}).appendTo(area);

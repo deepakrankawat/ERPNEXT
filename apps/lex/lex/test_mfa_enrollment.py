@@ -39,10 +39,10 @@ class TestMFAEnrollment(FrappeTestCase):
 			roles=[{"role": "System Manager"}],
 		).insert(ignore_permissions=True).name
 
-	def _begin(self, user):
+	def _begin(self, user, *, rotate=False):
 		key = enrollment._cache_key(user)
 		self.addCleanup(frappe.cache.delete, key)
-		setup = enrollment.begin(user)
+		setup = enrollment.begin_rotation(user) if rotate else enrollment.begin(user)
 		state = json.loads(decrypt(frappe.safe_decode(frappe.cache.get(key))))
 		self.assertTrue(base64.b64decode(setup["qr_png"]).startswith(b"\x89PNG\r\n\x1a\n"))
 		self.assertEqual(setup["qr_png"], enrollment._render_qr(user, state["secret"]))
@@ -65,6 +65,48 @@ class TestMFAEnrollment(FrappeTestCase):
 				self.assertEqual(get_verification_obj(user, 0, secret), {"method": "OTP App", "setup": True})
 				with self.assertRaises(frappe.ValidationError):
 					enrollment.begin(user)
+
+	def test_change_mfa_for_enrolled_portal_and_staff_without_email(self):
+		with patch("frappe.sendmail", side_effect=AssertionError("Email must not be sent")):
+			for user in (self._portal(), self._staff()):
+				old_token, old_secret = self._begin(user)
+				enrollment.verify(user, old_token, pyotp.TOTP(old_secret).now())
+				token, new_secret = self._begin(user, rotate=True)
+				self.assertNotEqual(old_secret, new_secret)
+				self.assertEqual(decrypt(get_default(user + "_otpsecret")), old_secret)
+				wrong = "000000" if pyotp.TOTP(new_secret).now() != "000000" else "111111"
+				with self.assertRaises(frappe.AuthenticationError):
+					enrollment.verify(user, token, wrong)
+				self.assertEqual(decrypt(get_default(user + "_otpsecret")), old_secret)
+				enrollment.cancel(user, token)
+				self.assertEqual(decrypt(get_default(user + "_otpsecret")), old_secret)
+				token, new_secret = self._begin(user, rotate=True)
+				self.assertTrue(enrollment.verify(user, token, pyotp.TOTP(new_secret).now())["verified"])
+				self.assertEqual(decrypt(get_default(user + "_otpsecret")), new_secret)
+				self.assertTrue(should_run_2fa(user))
+				self.assertEqual(get_verification_method(user), "OTP App")
+				with self.assertRaises(frappe.PermissionError):
+					enrollment.verify(user, token, pyotp.TOTP(new_secret).now())
+
+	def test_rotation_rejects_stale_enrollment_and_other_manager_session(self):
+		user = self._portal()
+		with self.assertRaises(frappe.ValidationError):
+			enrollment.begin_rotation(user)
+		initial_token, initial_secret = self._begin(user)
+		enrollment.verify(user, initial_token, pyotp.TOTP(initial_secret).now())
+		token, new_secret = self._begin(user, rotate=True)
+		original_sid = frappe.session.sid
+		frappe.session.sid = "different-manager-session"
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				enrollment.verify(user, token, pyotp.TOTP(new_secret).now())
+		finally:
+			frappe.session.sid = original_sid
+		other_secret = pyotp.random_base32()
+		set_default(user + "_otpsecret", encrypt(other_secret))
+		with self.assertRaises(frappe.AuthenticationError):
+			enrollment.verify(user, token, pyotp.TOTP(new_secret).now())
+		self.assertEqual(decrypt(get_default(user + "_otpsecret")), other_secret)
 
 	def test_enrollment_requires_verified_manager_and_same_session(self):
 		user = self._portal()
