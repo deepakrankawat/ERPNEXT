@@ -96,7 +96,7 @@
   {"fieldname": "acceptance_datetime", "fieldtype": "Datetime", "label": "Date & Time", "read_only": 1},
   {"default": "0", "fieldname": "electronic_acceptance", "fieldtype": "Check", "label": "Electronic Signature / Acceptance", "read_only_depends_on": "eval:!frappe.user_roles.includes('System Manager')"},
   {"fieldname": "ip_address", "fieldtype": "Data", "label": "IP Address", "read_only": 1},
-  {"fieldname": "user_agent", "fieldtype": "Data", "label": "User Agent", "read_only": 1},
+  {"fieldname": "user_agent", "fieldtype": "Small Text", "label": "User Agent", "read_only": 1},
   {"fieldname": "accepted_terms_hash", "fieldtype": "Data", "label": "Accepted Terms Hash (SHA-256)", "read_only": 1, "description": "Checksum of the exact Terms text shown to the Client at the moment of acceptance. Recompute from the Terms field and compare to detect any later tampering."},
   {"fieldname": "acceptance_audit_reference", "fieldtype": "Link", "label": "Acceptance Audit Reference", "options": "Lexocrates Portal Audit Event", "read_only": 1},
   {"fieldname": "delivery_section", "fieldtype": "Section Break", "label": "Client Copy Delivery"},

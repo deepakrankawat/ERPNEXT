@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
@@ -10,7 +11,7 @@ from lex.lex.doctype.master_service_level_agreement.master_service_level_agreeme
 	accept,
 	hash_terms_html,
 )
-from lex.portal_audit import create_portal_audit_event
+from lex.portal_audit import MAX_USER_AGENT_LENGTH, _safe_user_agent, create_portal_audit_event
 from lex.test_client_portal_architecture import _make_client
 
 
@@ -114,6 +115,31 @@ class TestMasterServiceLevelAgreementAcceptance(FrappeTestCase):
 
 		doc = frappe.get_doc("Master Service Level Agreement", sla.name)
 		doc.save(ignore_permissions=True)  # no field changes - must not raise
+
+	def test_long_lex_safe_user_agent_is_preserved_in_sla_and_audit(self):
+		client = _make_client()
+		sla = _make_pending_sla(client)
+		user_agent = (
+			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+			"AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 "
+			"Safari/605.1.15 SEB/3.7.2 SEB/3.7 SEB/3.7.1 SEB/3.7.1.1"
+		)
+		self.assertGreater(len(user_agent), 140)
+		with patch("frappe.get_request_header", return_value=user_agent):
+			result = accept(**_accept_kwargs(sla.name))
+		self.assertEqual(frappe.db.get_value(sla.doctype, sla.name, "user_agent"), user_agent)
+		event = frappe.get_doc("Lexocrates Portal Audit Event", result["acceptance_audit_reference"])
+		self.assertEqual(event.user_agent, user_agent)
+		self.assertTrue(verify_audit_trail_integrity(client)["verified"])
+
+	def test_oversized_user_agent_is_bounded_before_audit_hashing(self):
+		client = _make_client()
+		with patch("frappe.get_request_header", return_value="A" * (MAX_USER_AGENT_LENGTH + 100)):
+			event = create_portal_audit_event(client=client, action="Bounded User Agent Test")
+		stored = frappe.db.get_value(event.doctype, event.name, "user_agent")
+		self.assertEqual(len(stored), MAX_USER_AGENT_LENGTH)
+		self.assertTrue(stored.endswith(" [truncated]"))
+		self.assertTrue(verify_audit_trail_integrity(client)["verified"])
 
 	def test_legacy_hash_version_1_audit_event_still_verifies(self):
 		client = _make_client()

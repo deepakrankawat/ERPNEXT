@@ -8,11 +8,18 @@ import frappe
 from frappe.utils import now_datetime
 
 
+MAX_USER_AGENT_LENGTH = 2048
+
+
 def _safe_user_agent() -> str | None:
 	"""Best-effort User-Agent capture; never raises outside a real HTTP request
 	(bench console, scheduled jobs, tests all create audit events too)."""
 	try:
-		return frappe.get_request_header("User-Agent")
+		user_agent = frappe.get_request_header("User-Agent")
+		if user_agent and len(user_agent) > MAX_USER_AGENT_LENGTH:
+			suffix = " [truncated]"
+			return user_agent[: MAX_USER_AGENT_LENGTH - len(suffix)] + suffix
+		return user_agent
 	except Exception:
 		return None
 

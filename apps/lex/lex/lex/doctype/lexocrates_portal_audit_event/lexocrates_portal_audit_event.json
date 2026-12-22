@@ -49,7 +49,7 @@
   {"fieldname": "object_id", "fieldtype": "Dynamic Link", "label": "Object ID", "options": "object_type", "read_only": 1},
   {"fieldname": "network_column", "fieldtype": "Column Break"},
   {"fieldname": "ip_address", "fieldtype": "Data", "label": "IP Address", "read_only": 1},
-  {"fieldname": "user_agent", "fieldtype": "Data", "label": "User Agent", "read_only": 1},
+  {"fieldname": "user_agent", "fieldtype": "Small Text", "label": "User Agent", "read_only": 1},
   {"fieldname": "session_id", "fieldtype": "Data", "label": "Session ID", "read_only": 1},
   {"fieldname": "change_section", "fieldtype": "Section Break", "label": "Change Evidence"},
   {"fieldname": "previous_value", "fieldtype": "Code", "label": "Previous Value", "options": "JSON", "read_only": 1},
