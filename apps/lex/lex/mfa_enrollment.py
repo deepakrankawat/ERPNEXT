@@ -203,11 +203,13 @@ def cancel(user: str, enrollment_token: str):
 
 
 def prevent_enrollment_response_caching(response, request=None):
+	# Authenticator provisioning and hardware challenges contain short-lived credentials.
+	methods = ("lex.mfa_enrollment.", "lex.hardware_auth.")
+	paths = tuple(prefix + method for prefix in ("/api/method/", "/api/v1/method/", "/api/v2/method/")
+		for method in methods)
 	if request and (
-		request.path.startswith("/api/method/lex.mfa_enrollment.")
-		or request.path.startswith("/api/v1/method/lex.mfa_enrollment.")
-		or str((getattr(frappe.local, "form_dict", None) or {}).get("cmd") or "").startswith("lex.mfa_enrollment.")
-		or request.path.startswith("/api/v2/method/lex.mfa_enrollment.")
+		request.path.startswith(paths)
+		or str((getattr(frappe.local, "form_dict", None) or {}).get("cmd") or "").startswith(methods)
 	):
 		response.headers["Cache-Control"] = "no-store, private"
 		response.headers["Pragma"] = "no-cache"
