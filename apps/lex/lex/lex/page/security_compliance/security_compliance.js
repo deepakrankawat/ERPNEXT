@@ -136,10 +136,11 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 			["P0 controls to review", open.filter(row => row.priority === "P0").length],
 			["Open incidents", data.incidents.length], ["Overdue notices", urgent],
 			["Blocked or unavailable scans", data.blocked], ["Current AI approvals", data.approvals],
+			["Staff hardware pilot accounts", data.hardware_pilot_count || 0],
 		];
 		const flags = [
 			["Staff MFA", data.staff_mfa], ["MFA for all clients", data.client_mfa], ["Staff clearance", data.clearance],
-			["Device checks", data.devices], ["Hardware device enforcement", data.hardware_devices], ["ClamAV executable", data.scanner_installed],
+			["Device checks", data.devices], ["Hardware required for all staff", data.hardware_devices], ["ClamAV executable", data.scanner_installed],
 		];
 		const rows = data.controls.filter(row => row.priority === selected || selected === "All");
 		root.html(`
