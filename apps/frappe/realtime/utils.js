@@ -1,4 +1,5 @@
 const request = require("superagent");
+const cookie = require("cookie");
 const { get_conf } = require("../node_utils");
 const conf = get_conf();
 
@@ -27,7 +28,13 @@ function frappe_request(path, socket) {
 	if (socket.authorization_header) {
 		return partial_req.set("Authorization", socket.authorization_header);
 	} else if (socket.sid) {
-		return partial_req.set("Cookie", "sid=" + encodeURIComponent(socket.sid));
+		const cookies = cookie.parse(socket.request.headers.cookie || "");
+		const proof = cookies["__Host-lex_hardware"];
+		const session_cookie = "sid=" + encodeURIComponent(socket.sid);
+		const hardware_cookie = typeof proof === "string" && /^[0-9a-f]{64}$/.test(proof)
+			? "; __Host-lex_hardware=" + proof
+			: "";
+		return partial_req.set("Cookie", session_cookie + hardware_cookie);
 	}
 	return partial_req;
 }
