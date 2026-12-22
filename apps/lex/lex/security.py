@@ -1,4 +1,5 @@
 """Security evidence and operational checks for the restricted Desk workspace."""
+import hashlib
 import re
 import shutil
 from datetime import timedelta
@@ -141,7 +142,23 @@ class LexApprovedDevice(SecurityRecord):
 			_require_valid(self.valid_until)
 		self.fingerprint = (self.fingerprint or "").replace(":", "").strip().lower()
 		if not re.fullmatch("[a-f0-9]{64}", self.fingerprint):
-			frappe.throw(_("Enter the SHA-256 fingerprint of the approved client certificate."))
+			frappe.throw(_("Enter the SHA-256 fingerprint of the approved credential."))
+		if not self.is_new() and any(self.has_value_changed(field) for field in (
+			"fingerprint", "hardware_public_key", "hardware_enrollment_evidence"
+		)):
+			frappe.throw(_("Create a new device record to replace a credential."))
+		if self.hardware_public_key:
+			from lex.hardware_auth import public_key
+
+			self.hardware_public_key = self.hardware_public_key.strip().lower()
+			try:
+				public_key(self.hardware_public_key)
+			except ValueError:
+				frappe.throw(_("Enter a valid uncompressed P-256 public key."))
+			if hashlib.sha256(bytes.fromhex(self.hardware_public_key)).hexdigest() != self.fingerprint:
+				frappe.throw(_("The fingerprint must match the hardware public key."))
+			if not (self.hardware_enrollment_evidence or "").strip():
+				frappe.throw(_("Record supervised hardware enrollment evidence."))
 		self.verified_by = frappe.session.user
 
 
@@ -184,6 +201,8 @@ def overview():
 		"client_mfa": bool(cint(frappe.conf.lex_require_client_mfa)),
 		"clearance": bool(cint(frappe.conf.lex_require_clearance)),
 		"devices": bool(cint(frappe.conf.lex_require_device)),
+		"hardware_devices": bool(cint(frappe.conf.lex_require_hardware_device)),
+		"hardware_pilot_count": len(frappe.conf.lex_staff_hardware_pilot_users or []),
 		"scanner_installed": bool(shutil.which(frappe.conf.lexocrates_clamscan_path or "clamscan")),
 		"blocked": frappe.db.count("File", {"custom_lex_scan_status": ["in", ["Infected", "Rejected", "Scanner Unavailable"]]}),
 		"approvals": frappe.db.count("Lex AI Approval", {"revoked": 0, "valid_until": [">=", today()]}),

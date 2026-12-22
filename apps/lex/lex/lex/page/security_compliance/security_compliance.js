@@ -139,7 +139,7 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 		];
 		const flags = [
 			["Staff MFA", data.staff_mfa], ["MFA for all clients", data.client_mfa], ["Staff clearance", data.clearance],
-			["Device checks", data.devices], ["ClamAV executable", data.scanner_installed],
+			["Device checks", data.devices], ["Hardware device enforcement", data.hardware_devices], ["ClamAV executable", data.scanner_installed],
 		];
 		const rows = data.controls.filter(row => row.priority === selected || selected === "All");
 		root.html(`

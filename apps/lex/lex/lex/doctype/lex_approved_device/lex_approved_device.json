@@ -46,10 +46,22 @@
   },
   {
    "fieldname": "fingerprint",
-   "label": "Client certificate SHA-256",
+   "label": "Credential SHA-256 fingerprint",
    "fieldtype": "Data",
    "reqd": 1,
    "unique": 1
+  },
+  {
+   "fieldname": "hardware_public_key",
+   "label": "Hardware P-256 public key (hex)",
+   "fieldtype": "Small Text",
+   "description": "For supervised Lex Safe hardware enrollment. Leave empty for a TLS client certificate. The fingerprint must match this public key."
+  },
+  {
+   "fieldname": "hardware_enrollment_evidence",
+   "label": "Hardware enrollment evidence",
+   "fieldtype": "Small Text",
+   "description": "Record the supervised device enrollment and local hardware verification."
   },
   {
    "fieldname": "valid_until",
@@ -76,6 +88,8 @@
   "asset_id",
   "staff_user",
   "fingerprint",
+  "hardware_public_key",
+  "hardware_enrollment_evidence",
   "valid_until",
   "revoked",
   "verified_by"

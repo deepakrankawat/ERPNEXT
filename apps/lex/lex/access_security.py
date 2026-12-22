@@ -9,6 +9,7 @@ from frappe import _
 from frappe.twofactor import should_run_2fa
 from frappe.utils import cint, today
 
+from lex import hardware_auth
 from lex.client_access import get_portal_user
 from lex.portal_audit import create_portal_audit_event
 
@@ -26,6 +27,7 @@ def mandatory_two_factor(user):
 		return bool(
 			cint(frappe.get_system_settings("enable_two_factor_auth"))
 			or cint(frappe.conf.lex_require_staff_mfa)
+			or hardware_auth.required(user)
 			or (isinstance(pilot_users, list) and user in pilot_users)
 		)
 	member = get_portal_user(user, require_active=False)
@@ -53,6 +55,7 @@ def _check_device(user):
 		if der and frappe.db.exists("Lex Approved Device", {
 			"staff_user": user, "fingerprint": hashlib.sha256(der).hexdigest(),
 			"revoked": 0, "valid_until": [">=", today()],
+			"hardware_public_key": ["is", "not set"],
 		}):
 			return
 	frappe.throw(_("An approved company device is required."), frappe.PermissionError)
@@ -81,6 +84,8 @@ def _check_access(user, verified_user):
 
 def validate_sign_in(login_manager):
 	_check_access(login_manager.user, frappe.flags.verified_second_factor_user)
+	if hardware_auth.required(login_manager.user):
+		hardware_auth.consume_login(login_manager.user)
 
 
 def record_factor(login_manager):
@@ -90,12 +95,15 @@ def record_factor(login_manager):
 	verified = user == frappe.flags.verified_second_factor_user
 	if verified:
 		frappe.session.data.lex_mfa_user = user
+	hardware_verified = hardware_auth.bind_session(user)
+	if verified or hardware_verified:
 		frappe.local.session_obj.update(force=True)
 	member = get_portal_user(user)
 	if member:
 		frappe.db.set_value("Lexocrates Portal User", member.name, "mfa_enabled", int(verified), update_modified=False)
 	elif _staff(user):
-		create_portal_audit_event(client=None, user=user, action="Staff login", new_value={"mfa_verified": verified})
+		create_portal_audit_event(client=None, user=user, action="Staff login", new_value={"mfa_verified": verified, "hardware_verified": hardware_verified,
+			"hardware_device": frappe.session.data.get("lex_hardware_binding", {}).get("fingerprint")})
 
 
 def validate_request():
@@ -106,6 +114,8 @@ def validate_request():
 		return
 	try:
 		_check_access(user, (frappe.session.data or {}).get("lex_mfa_user"))
+		if hardware_auth.required(user):
+			hardware_auth.validate_session(user)
 	except (frappe.AuthenticationError, frappe.PermissionError):
 		if getattr(frappe.local, "login_manager", None) and frappe.local.login_manager.user == user:
 			frappe.local.login_manager.logout()
