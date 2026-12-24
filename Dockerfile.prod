@@ -34,6 +34,11 @@ WORKDIR /home/frappe/frappe-bench
 
 COPY --chown=frappe:frappe apps ./apps
 COPY --chown=frappe:frappe docker/Procfile.dev ./Procfile
+COPY --chown=frappe:frappe docker/hrms-erpnext-v15.patch /tmp/hrms-erpnext-v15.patch
+
+RUN git clone --depth 1 --branch v15.64.14 https://github.com/frappe/hrms.git apps/hrms \
+	&& test "$(git -C apps/hrms rev-parse HEAD)" = d3234063835fc4d1612ba0db2e2ce3ad7211a7b2 \
+	&& git -C apps/hrms apply --unidiff-zero /tmp/hrms-erpnext-v15.patch
 
 RUN mkdir -p config/pids sites/assets logs \
 	&& python -m venv env \
@@ -43,11 +48,14 @@ RUN mkdir -p config/pids sites/assets logs \
 		-e apps/erpnext \
 		-e apps/erpnext_custom \
 		-e apps/lex \
-	&& printf 'frappe\nerpnext\nerpnext_custom\nlex\n' > sites/apps.txt \
+		-e apps/hrms \
+	&& printf 'frappe\nerpnext\nerpnext_custom\nlex\nhrms\n' > sites/apps.txt \
 	&& cd apps/frappe && yarn install --frozen-lockfile \
 	&& cd /home/frappe/frappe-bench/apps/erpnext && yarn install --frozen-lockfile \
+	&& cd /home/frappe/frappe-bench/apps/hrms && yarn install --frozen-lockfile \
 	&& cd /home/frappe/frappe-bench \
-	&& bench build --production
+	&& bench build --production \
+	&& yarn cache clean
 
 EXPOSE 8000 9000
 

@@ -97,8 +97,16 @@ class TestSecurity(FrappeTestCase):
 			roles=[{"role": "LPO_Analyst"}],
 		).insert(ignore_permissions=True).name
 		expiry = frappe.utils.add_days(today(), 7)
+		employee = None
+		if "hrms" in frappe.get_installed_apps():
+			employee = frappe.get_doc(
+				doctype="Employee", first_name="Synthetic clearance staff", status="Active",
+				gender=frappe.db.get_value("Gender", {}, "name"),
+				company=frappe.db.get_value("Company", {}, "name"), user_id=staff, create_user_permission=0,
+				date_of_birth="1990-01-01", date_of_joining=today(),
+			).insert(ignore_permissions=True).name
 		clearance = frappe.get_doc(
-			doctype="Lex Staff Clearance", staff_user=staff, status="Cleared",
+			doctype="Lex Staff Clearance", staff_user=staff, employee=employee, status="Cleared",
 			screening_ref="Synthetic HR screening", undertaking_ref="Synthetic NDA",
 			training_ref="Synthetic training", screened_on=today(), signed_on=today(),
 			trained_on=today(), valid_until=expiry,
@@ -119,6 +127,12 @@ class TestSecurity(FrappeTestCase):
 			patch("frappe.get_request_header", side_effect=lambda name: headers.get(name)),
 		):
 			access_security._check_access(staff, staff)
+			if employee:
+				frappe.db.set_value("Employee", employee, "status", "Inactive")
+				with self.assertRaises(frappe.PermissionError):
+					access_security._check_access(staff, staff)
+				frappe.db.set_value("Employee", employee, "status", "Active")
+				access_security._check_access(staff, staff)
 			headers["X-Lex-Device-Key"] = "untrusted"
 			with self.assertRaises(frappe.PermissionError):
 				access_security._check_access(staff, staff)

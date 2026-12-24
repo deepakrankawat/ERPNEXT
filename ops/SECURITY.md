@@ -21,7 +21,8 @@ Use the bench CLI inside the appropriate container. For example, replace SITE wi
 | Site key `lex_staff_mfa_pilot_users` | Optional list of staff accounts to enroll and test before requiring MFA for all staff. |
 | Site key `lex_require_client_mfa` | Requires a second factor for every linked client portal member. |
 | Customer → Require MFA for all portal members, or portal member → MFA Required | Enables narrower enforcement. Existing Frappe role requirements still apply. |
-| Site key `lex_require_clearance` | Checks current Lex Staff Clearance for every staff account including administrators. |
+| Site key `lex_require_clearance` | Requires current Lex Staff Clearance for every staff account including administrators. With HRMS installed, the clearance must match an active Employee linked to the account. |
+| Site key `lex_staff_clearance_pilot_users` | JSON list of staff User IDs to require clearance from while piloting the policy. Other accounts follow the global setting. |
 | Site key `lex_require_device` | Checks a registered, unexpired company certificate on every staff request. Requires a correctly configured trusted proxy. |
 | Site key `lex_staff_device_pilot_users` | Optional list of staff accounts subject to the same certificate checks before enabling the global staff policy. |
 

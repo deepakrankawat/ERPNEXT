@@ -137,6 +137,7 @@ frappe.pages["security-compliance"].on_page_load = function (wrapper) {
 			["Open incidents", data.incidents.length], ["Overdue notices", urgent],
 			["Blocked or unavailable scans", data.blocked], ["Current AI approvals", data.approvals],
 			["Staff hardware pilot accounts", data.hardware_pilot_count || 0],
+			["Staff clearance pilot accounts", data.clearance_pilot_count || 0],
 		];
 		const flags = [
 			["Staff MFA", data.staff_mfa], ["MFA for all clients", data.client_mfa], ["Staff clearance", data.clearance],

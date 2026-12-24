@@ -117,20 +117,72 @@ class LexAIApproval(SecurityRecord):
 
 
 class LexStaffClearance(SecurityRecord):
+	evidence_fields = ("employee", "screening_ref", "screened_on", "undertaking_ref", "signed_on",
+		"training_ref", "trained_on", "valid_until")
+
 	def validate(self):
+		_require_reviewer()
 		if self.has_value_changed("staff_user") and not self.is_new():
 			frappe.throw(_("Create a separate clearance for each staff account."))
-		if self.status == "Cleared":
-			_require_staff(self.staff_user)
-			if not all((self.get(key) or "").strip() for key in ("screening_ref", "undertaking_ref", "training_ref")):
-				frappe.throw(_("Screening, confidentiality and training references are required."))
-			_require_past(self.screened_on, self.signed_on, self.trained_on)
-			_require_valid(self.valid_until)
-			if self.staff_user == frappe.session.user:
-				frappe.throw(_("Another reviewer must clear your account."))
+		previous = self.get_doc_before_save()
+		if not self.employee and self.status != "Revoked" and "hrms" in frappe.get_installed_apps():
+			self.employee = _active_employee(self.staff_user)
+		if previous and previous.employee and self.has_value_changed("employee"):
+			frappe.throw(_("The linked Employee cannot be changed."))
+		if self.status != "Cleared":
+			if self.status == "Pending" and self.employee:
+				self._validate_employee()
+			self.verified_by = self.verified_at = None
+			return
+
+		_require_staff(self.staff_user)
+		if self.employee or "hrms" in frappe.get_installed_apps():
+			self._validate_employee()
+		if not all((self.get(key) or "").strip() for key in ("screening_ref", "undertaking_ref", "training_ref")):
+			frappe.throw(_("Screening, confidentiality and training references are required."))
+		_require_past(self.screened_on, self.signed_on, self.trained_on)
+		_require_valid(self.valid_until)
+		if self.staff_user == frappe.session.user:
+			frappe.throw(_("Another reviewer must clear your account."))
+		if (not previous or previous.status != "Cleared" or not previous.verified_at
+			or any(self.has_value_changed(field) for field in self.evidence_fields)):
 			self.verified_by = frappe.session.user
+			self.verified_at = now_datetime()
 		else:
-			self.verified_by = None
+			self.verified_by = previous.verified_by
+			self.verified_at = previous.verified_at
+
+	def _validate_employee(self):
+		if not self.employee or not frappe.db.exists("Employee", {
+			"name": self.employee, "user_id": self.staff_user, "status": "Active",
+		}):
+			frappe.throw(_("Select an active Employee linked to this staff account."))
+
+	def on_update(self):
+		previous = self.get_doc_before_save()
+		create_portal_audit_event(
+			client=None, action="Lex Staff Clearance Updated", object_type=self.doctype, object_id=self.name,
+			previous_value={"status": previous.status} if previous else None,
+			new_value={"status": self.status, "employee": self.employee, "verified_by": self.verified_by,
+				"verified_at": self.verified_at, "valid_until": self.valid_until},
+		)
+
+
+def _active_employee(staff_user):
+	employees = frappe.get_all(
+		"Employee", filters={"status": "Active", "user_id": staff_user},
+		pluck="name", limit_page_length=2,
+	)
+	if len(employees) > 1:
+		frappe.throw(_("Resolve duplicate active Employee records linked to this staff account."))
+	return employees[0] if employees else None
+
+
+@frappe.whitelist()
+def get_clearance_employee(staff_user: str):
+	_require_reviewer()
+	_require_staff(staff_user)
+	return _active_employee(staff_user)
 
 
 class LexApprovedDevice(SecurityRecord):
@@ -200,6 +252,7 @@ def overview():
 		"staff_mfa": bool(cint(frappe.get_system_settings("enable_two_factor_auth")) or cint(frappe.conf.lex_require_staff_mfa)),
 		"client_mfa": bool(cint(frappe.conf.lex_require_client_mfa)),
 		"clearance": bool(cint(frappe.conf.lex_require_clearance)),
+		"clearance_pilot_count": len(frappe.conf.lex_staff_clearance_pilot_users or []),
 		"devices": bool(cint(frappe.conf.lex_require_device)),
 		"hardware_devices": bool(cint(frappe.conf.lex_require_hardware_device)),
 		"hardware_pilot_count": len(frappe.conf.lex_staff_hardware_pilot_users or []),

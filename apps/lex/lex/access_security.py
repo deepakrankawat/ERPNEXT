@@ -61,16 +61,31 @@ def _check_device(user):
 	frappe.throw(_("An approved company device is required."), frappe.PermissionError)
 
 
+def _check_clearance(user):
+	clearance = frappe.db.get_value("Lex Staff Clearance", {
+		"staff_user": user, "status": "Cleared", "valid_until": [">=", today()],
+	}, ["name", "employee"], as_dict=True)
+	if clearance:
+		if clearance.employee and frappe.db.exists("Employee", {
+			"name": clearance.employee, "user_id": user, "status": "Active",
+		}):
+			return
+		if not clearance.employee and "hrms" not in frappe.get_installed_apps():
+			return
+	frappe.throw(_("Staff clearance has not been verified or has expired."), frappe.PermissionError)
+
+
 def _check_access(user, verified_user):
 	if not user or user == "Guest":
 		return
 	if verified_user != user and should_run_2fa(user):
 		frappe.throw(_("Sign in with your password and verification code."), frappe.AuthenticationError)
 	if _staff(user):
-		if cint(frappe.conf.lex_require_clearance) and not frappe.db.exists("Lex Staff Clearance", {
-			"staff_user": user, "status": "Cleared", "valid_until": [">=", today()],
-		}):
-			frappe.throw(_("Staff clearance has not been verified or has expired."), frappe.PermissionError)
+		clearance_pilot_users = frappe.conf.lex_staff_clearance_pilot_users or []
+		if cint(frappe.conf.lex_require_clearance) or (
+			isinstance(clearance_pilot_users, list) and user in clearance_pilot_users
+		):
+			_check_clearance(user)
 		device_pilot_users = frappe.conf.lex_staff_device_pilot_users or []
 		if cint(frappe.conf.lex_require_device) or (
 			isinstance(device_pilot_users, list) and user in device_pilot_users

@@ -56,6 +56,7 @@ web_include_css = [
 
 # include js in doctype views
 doctype_js = {
+	"Employee": "public/js/employee_clearance.js",
 	"LPO Matter": "public/js/lpo_job_chat.js",
 	"LPO Job": "public/js/lpo_job_chat.js",
 	"Account": "public/js/account_form_recovery.js",

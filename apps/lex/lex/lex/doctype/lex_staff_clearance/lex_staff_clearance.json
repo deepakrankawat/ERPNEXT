@@ -6,7 +6,7 @@
  "autoname": "field:staff_user",
  "track_changes": 1,
  "creation": "2026-12-17 09:00:00.000000",
- "modified": "2026-12-17 09:00:00.000000",
+ "modified": "2026-12-24 00:00:00.000000",
  "owner": "Administrator",
  "modified_by": "Administrator",
  "sort_field": "modified",
@@ -38,17 +38,27 @@
    "unique": 1
   },
   {
+   "fieldname": "employee",
+   "label": "HR Employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "read_only": 1,
+   "description": "Filled from the active HR Employee record linked to the staff account."
+  },
+  {
    "fieldname": "status",
    "label": "Status",
    "fieldtype": "Select",
    "options": "Pending\nCleared\nRevoked",
+   "default": "Pending",
    "reqd": 1,
    "in_list_view": 1
   },
   {
    "fieldname": "screening_ref",
    "label": "Background check record",
-   "fieldtype": "Data"
+   "fieldtype": "Data",
+   "description": "Enter the reference to the evidence in the restricted HR records."
   },
   {
    "fieldname": "screened_on",
@@ -57,8 +67,9 @@
   },
   {
    "fieldname": "undertaking_ref",
-   "label": "Confidentiality undertaking record",
-   "fieldtype": "Data"
+   "label": "Signed NDA or confidentiality undertaking",
+   "fieldtype": "Data",
+   "description": "Enter the reference to the signed document in the restricted HR records."
   },
   {
    "fieldname": "signed_on",
@@ -87,10 +98,17 @@
    "fieldtype": "Link",
    "options": "User",
    "read_only": 1
+  },
+  {
+   "fieldname": "verified_at",
+   "label": "Verified at",
+   "fieldtype": "Datetime",
+   "read_only": 1
   }
  ],
  "field_order": [
   "staff_user",
+  "employee",
   "status",
   "screening_ref",
   "screened_on",
@@ -99,6 +117,7 @@
   "training_ref",
   "trained_on",
   "valid_until",
-  "verified_by"
+  "verified_by",
+  "verified_at"
  ]
 }
